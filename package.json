@@ -1,0 +1,49 @@
+{
+  "name": "action-dragon",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Action Dragon - collection management and nearby trading for Magic: The Gathering players (COMPSCI 778)",
+  "license": "ISC",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "npm run setup --prefix frontend && npm run setup --prefix backend",
+    "install:all": "npm run install:fe && npm run install:be",
+    "install:fe": "npm install --prefix frontend",
+    "install:be": "npm install --prefix backend",
+    "dev": "concurrently \"npm run dev --prefix frontend\" \"npm run start:dev --prefix backend\"",
+    "dev:fe": "npm run dev --prefix frontend",
+    "dev:be": "npm run start:dev --prefix backend",
+    "lint": "npm run lint:fe && npm run lint:be",
+    "lint:fe": "npm run lint --prefix frontend",
+    "lint:be": "npm run lint --prefix backend",
+    "lint:fix": "npm run lint:fix:fe && npm run lint:fix:be",
+    "lint:fix:fe": "npm run lint --prefix frontend -- --fix",
+    "lint:fix:be": "npm run lint --prefix backend -- --fix",
+    "format": "prettier . --write",
+    "prepare": "husky install"
+  },
+  "lint-staged": {
+    "frontend/src/**/*.{ts,tsx,js,jsx}": [
+      "npm run lint:fix:fe",
+      "prettier --write"
+    ],
+    "backend/src/**/*.{ts,js}": [
+      "npm run lint:fix:be",
+      "prettier --write"
+    ]
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CS778-LY-2026-Consulting-Challenge/Action-Dragon.git"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^20.5.0",
+    "@commitlint/config-conventional": "^20.5.0",
+    "concurrently": "^9.2.1",
+    "husky": "^8.0.0",
+    "lint-staged": "^16.4.0",
+    "prettier": "^3.8.1"
+  }
+}

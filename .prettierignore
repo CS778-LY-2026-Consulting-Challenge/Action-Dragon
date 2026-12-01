@@ -1,0 +1,16 @@
+node_modules
+dist
+build
+coverage
+
+# logs
+*.log
+
+# env
+.env
+.env.*
+
+# lock files
+package-lock.json
+pnpm-lock.yaml
+yarn.lock
