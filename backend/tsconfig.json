@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    /* ---------- Runtime ---------- */
+    "module": "CommonJS",
+    "target": "ES2021",
+
+    /* ---------- Output ---------- */
+    "rootDir": "./src",
+    "outDir": "./dist",
+
+    /* ---------- Decorators (NestJS required) ---------- */
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+
+    /* ---------- Compatibility ---------- */
+    "esModuleInterop": true,
+    "allowSyntheticDefaultImports": true,
+
+    /* ---------- Type Safety ---------- */
+    "strict": true,
+    "strictPropertyInitialization": false,
+    "skipLibCheck": true,
+
+    /* ---------- Path Alias (Backend only) ---------- */
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["src/*"]
+    },
+
+    /* ---------- Debugging ---------- */
+    "sourceMap": true,
+
+    /* ---------- Performance ---------- */
+    "incremental": true
+  },
+
+  /* ---------- Include source code ---------- */
+  "include": ["src"],
+
+  /* ---------- Exclude unnecessary files ---------- */
+  "exclude": ["node_modules", "dist"]
+}

@@ -1,0 +1,18 @@
+{
+  "extends": "./tsconfig.json",
+
+  "compilerOptions": {
+    /* IMPORTANT:
+       - Always explicitly define outDir here
+       - Do NOT rely on inheritance (prevents Nest build issues)
+    */
+    "outDir": "./dist",
+    "rootDir": "./src",
+
+    /* Build optimization */
+    "incremental": false
+  },
+
+  /* Exclude test files from production build */
+  "exclude": ["node_modules", "dist", "test", "**/*.spec.ts"]
+}
