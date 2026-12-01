@@ -5,32 +5,41 @@
   "description": "Action Dragon - collection management and nearby trading for Magic: The Gathering players (COMPSCI 778)",
   "license": "ISC",
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18 <23"
   },
   "scripts": {
-    "setup": "npm run setup --prefix frontend && npm run setup --prefix backend",
+    "setup": "npm run setup --prefix backend && npm run setup --prefix frontend",
     "install:all": "npm run install:fe && npm run install:be",
-    "install:fe": "npm install --prefix frontend",
-    "install:be": "npm install --prefix backend",
+    "install:fe": "npm ci --prefix frontend",
+    "install:be": "npm ci --prefix backend",
     "dev": "concurrently \"npm run dev --prefix frontend\" \"npm run start:dev --prefix backend\"",
     "dev:fe": "npm run dev --prefix frontend",
     "dev:be": "npm run start:dev --prefix backend",
     "lint": "npm run lint:fe && npm run lint:be",
     "lint:fe": "npm run lint --prefix frontend",
     "lint:be": "npm run lint --prefix backend",
-    "lint:fix": "npm run lint:fix:fe && npm run lint:fix:be",
-    "lint:fix:fe": "npm run lint --prefix frontend -- --fix",
-    "lint:fix:be": "npm run lint --prefix backend -- --fix",
+    "lint:fix": "npm run lint:fe -- --fix && npm run lint:be -- --fix",
+    "lint:fix:fe": "npm --prefix frontend run lint:staged --",
+    "lint:fix:be": "npm --prefix backend run lint:staged --",
     "format": "prettier . --write",
-    "prepare": "husky install"
+    "prepare": "husky install",
+    "format:check": "prettier . --check",
+    "typecheck": "npm run typecheck --prefix frontend && npm run type-check --prefix backend",
+    "build": "npm run build --prefix frontend && npm run build --prefix backend",
+    "db:validate": "npm run db:validate --prefix backend",
+    "db:generate": "npm run db:generate --prefix backend",
+    "db:init": "npm run db:init --prefix backend",
+    "db:seed": "npm run db:seed --prefix backend",
+    "db:test": "npm run db:test --prefix backend",
+    "db:status": "npm run db:status --prefix backend"
   },
   "lint-staged": {
     "frontend/src/**/*.{ts,tsx,js,jsx}": [
-      "npm run lint:fix:fe",
+      "npm run lint:fix:fe --",
       "prettier --write"
     ],
-    "backend/src/**/*.{ts,js}": [
-      "npm run lint:fix:be",
+    "backend/{src,prisma,scripts}/**/*.{ts,js,cjs}": [
+      "npm run lint:fix:be --",
       "prettier --write"
     ]
   },
