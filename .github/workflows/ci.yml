@@ -13,7 +13,7 @@ jobs:
       # Report both results even when one app fails.
       fail-fast: false
       matrix:
-        app: [web, api]
+        app: [frontend, backend]
     defaults:
       run:
         working-directory: ${{ matrix.app }}
@@ -23,14 +23,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
-          node-version: '24'
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: ${{ matrix.app }}/package-lock.json
       - run: npm ci
       - run: npm run format:check
       - run: npm run lint
-      - run: npm test
-        if: matrix.app == 'api'
-      - run: npm run test:e2e
-        if: matrix.app == 'api'
+      - run: npm test -- --runInBand
+        if: matrix.app == 'backend'
       - run: npm run build

@@ -1,6 +1,6 @@
 # Action Dragon frontend
 
-Use Node.js 24.x. Run these commands from the web directory.
+Use the Node.js version in the repository's `.nvmrc`. Run these commands from the frontend directory.
 
 ```sh
 npm ci
