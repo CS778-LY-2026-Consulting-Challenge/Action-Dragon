@@ -5,7 +5,8 @@ NestJS API for Action Dragon. Everything is served under `/api`.
 ## Run it
 
 ```sh
-npm run setup      # creates .env and installs dependencies (first time only)
+npm run setup      # creates local .env and installs dependencies
+# Set DATABASE_URL in .env, then run npm run db:generate
 npm run start:dev  # http://localhost:3000/api
 ```
 
@@ -13,7 +14,7 @@ Check it is alive:
 
 ```sh
 curl http://localhost:3000/api/health
-# {"data":{"status":"ok"},"message":"ok"}
+# {"data":{"status":"ok","database":"connected"},"message":"ok"}
 ```
 
 Log in as one of the demo accounts (`a@example.com` or `b@example.com`):
@@ -112,7 +113,7 @@ The client receives:
 ```
 
 `src/common/interceptors/response.interceptor.ts` adds the wrapper, and the
-frontend's `api/request.ts` unwraps it, so frontend code sees the inner object.
+frontend's `src/api/client.ts` unwraps it, so frontend code sees the inner object.
 **Do not wrap it yourself.**
 
 ### Request bodies are validated
@@ -147,10 +148,10 @@ src/
     └── auth/                     login, /me, logout — copy this as a template
 ```
 
-## Not here yet
+## Database and identity
 
-- **Database.** `auth.service.ts` holds two demo accounts in memory. Both
-  lookups are marked `TODO (database)`; swapping them for real queries does not
+- **Identity.** PostgreSQL and Prisma now support the nine core tables. `auth.service.ts` still holds two demo accounts in memory. Both
+  lookups are marked `TODO (database)`. Hardian must review password/identity verification and the UUID used as JWT subject. Using the existing cookie architecture does not
   change the controller, the cookie or the guard.
 - **Google login.** Email-only for now, which is all the demo needs.
 

@@ -1,4 +1,6 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, ServiceUnavailableException } from '@nestjs/common';
+
+import { PrismaService } from '@/prisma/prisma.service';
 
 /**
  * GET /api/health
@@ -7,8 +9,15 @@ import { Controller, Get } from '@nestjs/common';
  */
 @Controller('health')
 export class HealthController {
+  constructor(private readonly db: PrismaService) {}
+
   @Get()
-  check() {
-    return { status: 'ok' };
+  async check() {
+    try {
+      await this.db.$queryRaw`SELECT 1`;
+    } catch {
+      throw new ServiceUnavailableException('Database unavailable');
+    }
+    return { status: 'ok', database: 'connected' };
   }
 }

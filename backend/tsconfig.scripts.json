@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/tools",
+    "allowJs": true
+  },
+  "include": ["prisma/**/*.ts", "scripts/local-db.cjs"]
+}

@@ -6,17 +6,24 @@
   "license": "ISC",
   "scripts": {
     "build": "nest build",
-    "setup": "bash ./scripts/setup.sh",
+    "setup": "node scripts/setup.cjs && npm ci",
     "start": "nest start",
-    "start:dev": "NODE_ENV=development nest start --watch",
-    "start:debug": "NODE_ENV=development nest start --debug --watch",
-    "start:prod": "NODE_ENV=production node dist/main",
-    "lint": "eslint \"{src,test}/**/*.ts\"",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
-    "type-check": "tsc --noEmit",
+    "start:dev": "cross-env NODE_ENV=development nest start --watch",
+    "start:debug": "cross-env NODE_ENV=development nest start --debug --watch",
+    "start:prod": "cross-env NODE_ENV=production node dist/main",
+    "lint": "eslint src prisma scripts",
+    "format": "prettier --write src prisma scripts",
+    "type-check": "tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test": "jest --passWithNoTests",
     "test:watch": "jest --watch",
-    "test:cov": "jest --coverage"
+    "test:cov": "jest --coverage",
+    "db:validate": "prisma validate",
+    "db:generate": "prisma generate",
+    "db:init": "node scripts/init-db.cjs",
+    "db:seed": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/seed.js",
+    "db:test": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/smoke.js",
+    "db:status": "prisma migrate status",
+    "lint:staged": "eslint --fix"
   },
   "dependencies": {
     "@nestjs/common": "^11.0.1",
@@ -31,7 +38,10 @@
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "@prisma/client": "6.19.3",
+    "dotenv": "16.6.1",
+    "pg": "8.16.3"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
@@ -58,7 +68,9 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^5.9.3",
-    "typescript-eslint": "^8.58.2"
+    "typescript-eslint": "^8.58.2",
+    "prisma": "6.19.3",
+    "cross-env": "7.0.3"
   },
   "jest": {
     "moduleFileExtensions": [

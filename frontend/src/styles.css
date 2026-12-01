@@ -1,0 +1,93 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+:root {
+  font-family: Inter, 'Segoe UI', sans-serif;
+  color: #252821;
+  background: #faf9f5;
+}
+header {
+  padding: 1rem clamp(1rem, 4vw, 4rem);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: #20372d;
+  color: white;
+}
+.brand {
+  font-family: Georgia, serif;
+  font-size: 1.7rem;
+  letter-spacing: -0.04em;
+}
+.service {
+  font-size: 0.85rem;
+}
+.frame {
+  display: grid;
+  grid-template-columns: minmax(13rem, 19rem) minmax(0, 1fr);
+  min-height: calc(100vh - 4rem);
+}
+nav {
+  padding: 2rem clamp(1rem, 3vw, 3rem);
+  border-right: 1px solid #d8dacf;
+}
+nav h2 {
+  margin: 0.7rem 0 0.4rem;
+  color: #596454;
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  font-weight: 700;
+}
+.navlinks {
+  display: grid;
+  margin-bottom: 1.3rem;
+}
+.navlinks a {
+  padding: 0.45rem 0.75rem;
+  border-radius: 0.3rem;
+}
+.navlinks a:hover,
+.active {
+  background: #e2eadf;
+  color: #193e27;
+}
+main {
+  padding: clamp(1.75rem, 5vw, 5rem);
+}
+h1 {
+  font-family: Georgia, serif;
+  letter-spacing: -0.04em;
+  font-size: clamp(2.3rem, 5vw, 4.5rem);
+  line-height: 1.05;
+  margin-bottom: 1.2rem;
+}
+a:focus-visible,
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #be843d;
+  outline-offset: 2px;
+}
+@media (max-width: 720px) {
+  .frame {
+    display: block;
+  }
+  nav {
+    padding: 1rem;
+    border-right: 0;
+    border-bottom: 1px solid #d8dacf;
+  }
+  .navlinks {
+    display: flex;
+    flex-wrap: wrap;
+    margin-bottom: 0.3rem;
+  }
+  .navlinks a {
+    font-size: 0.9rem;
+    padding: 0.35rem 0.55rem;
+  }
+  nav h2 {
+    margin-top: 0.25rem;
+  }
+}

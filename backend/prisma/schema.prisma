@@ -1,0 +1,193 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Finish {
+  NONFOIL
+  FOIL
+  OTHER
+  UNKNOWN
+}
+
+enum Condition {
+  NM
+  LP
+  MP
+  HP
+  DMG
+  UNKNOWN
+}
+
+enum TradeStatus {
+  PENDING
+  ACCEPTED
+  DECLINED
+  COMPLETED
+  CANCELLED
+}
+
+model Area {
+  id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  name      String  @db.VarChar(100)
+  city      String  @db.VarChar(100)
+  latitude  Float   @db.DoublePrecision
+  longitude Float   @db.DoublePrecision
+  users     User[]
+  venues    Venue[]
+
+  @@unique([city, name])
+  @@map("areas")
+}
+
+model User {
+  id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  displayName      String         @map("display_name") @db.VarChar(80)
+  email            String         @unique @db.VarChar(254)
+  passwordHash     String         @map("password_hash") @db.Text
+  avatarUrl        String?        @map("avatar_url") @db.Text
+  areaId           String?        @map("area_id") @db.Uuid
+  locationOptIn    Boolean        @default(false) @map("location_opt_in")
+  createdAt        DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  area             Area?          @relation(fields: [areaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  collections      Collection[]
+  wishlistItems    WishlistItem[]
+  sentRequests     TradeRequest[] @relation("Requester")
+  receivedRequests TradeRequest[] @relation("Owner")
+  messages         Message[]
+
+  @@index([areaId, locationOptIn])
+  @@map("users")
+}
+
+model Venue {
+  id        String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  areaId    String         @map("area_id") @db.Uuid
+  name      String         @db.VarChar(150)
+  address   String         @db.Text
+  isActive  Boolean        @default(true) @map("is_active")
+  createdAt DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  area      Area           @relation(fields: [areaId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trades    TradeRequest[]
+
+  @@unique([areaId, name])
+  @@map("venues")
+}
+
+model CardCatalog {
+  id              String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scryfallId      String?        @unique @map("scryfall_id") @db.Uuid
+  oracleId        String         @map("oracle_id") @db.Uuid
+  name            String         @db.Text
+  setCode         String         @map("set_code") @db.Text
+  collectorNumber String         @map("collector_number") @db.Text
+  imageUrl        String?        @map("image_url") @db.Text
+  items           Item[]
+  wishlistItems   WishlistItem[]
+
+  @@unique([id, oracleId])
+  @@index([oracleId])
+  @@index([name])
+  @@index([setCode, collectorNumber])
+  @@map("card_catalog")
+}
+
+model Collection {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id") @db.Uuid
+  name        String    @db.VarChar(100)
+  description String?   @db.Text
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt  DateTime? @map("archived_at") @db.Timestamptz(3)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  items       Item[]
+
+  @@unique([userId, name])
+  @@map("collections")
+}
+
+model Item {
+  id            String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  collectionId  String         @map("collection_id") @db.Uuid
+  cardId        String         @map("card_id") @db.Uuid
+  finish        Finish         @default(UNKNOWN)
+  language      String?        @db.VarChar(16)
+  condition     Condition      @default(UNKNOWN)
+  quantity      Int
+  tradeQuantity Int            @default(0) @map("trade_quantity")
+  purchasePrice Decimal?       @map("purchase_price") @db.Decimal(12, 2)
+  currency      String?        @db.Char(3)
+  createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt     DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  archivedAt    DateTime?      @map("archived_at") @db.Timestamptz(3)
+  collection    Collection     @relation(fields: [collectionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  card          CardCatalog    @relation(fields: [cardId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  trades        TradeRequest[]
+
+  @@index([collectionId])
+  @@index([cardId, tradeQuantity])
+  @@map("items")
+}
+
+model WishlistItem {
+  id        String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId    String       @map("user_id") @db.Uuid
+  oracleId  String       @map("oracle_id") @db.Uuid
+  cardId    String?      @map("card_id") @db.Uuid
+  quantity  Int          @default(1)
+  createdAt DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  card      CardCatalog? @relation(fields: [cardId, oracleId], references: [id, oracleId], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([userId])
+  @@index([oracleId])
+  @@index([cardId, oracleId])
+  @@map("wishlist_items")
+}
+
+model TradeRequest {
+  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requesterId String      @map("requester_id") @db.Uuid
+  ownerId     String      @map("owner_id") @db.Uuid
+  itemId      String      @map("item_id") @db.Uuid
+  quantity    Int         @default(1)
+  status      TradeStatus @default(PENDING)
+  venueId     String?     @map("venue_id") @db.Uuid
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  respondedAt DateTime?   @map("responded_at") @db.Timestamptz(3)
+  completedAt DateTime?   @map("completed_at") @db.Timestamptz(3)
+  requester   User        @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  owner       User        @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item        Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  venue       Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages    Message[]
+
+  @@index([requesterId, status])
+  @@index([ownerId, status])
+  @@index([itemId, status])
+  @@index([venueId])
+  @@map("trade_requests")
+}
+
+model Message {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tradeRequestId String       @map("trade_request_id") @db.Uuid
+  senderId       String       @map("sender_id") @db.Uuid
+  content        String       @db.Text
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  tradeRequest   TradeRequest @relation(fields: [tradeRequestId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sender         User         @relation(fields: [senderId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([tradeRequestId, createdAt, id])
+  @@index([senderId])
+  @@map("messages")
+}
