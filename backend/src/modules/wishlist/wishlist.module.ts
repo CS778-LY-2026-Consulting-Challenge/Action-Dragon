@@ -1,3 +1,11 @@
 import { Module } from '@nestjs/common';
-@Module({})
+
+import { WishlistController } from './wishlist.controller';
+import { WishlistService } from './wishlist.service';
+
+@Module({
+  controllers: [WishlistController],
+  providers: [WishlistService],
+  exports: [WishlistService],
+})
 export class WishlistModule {}
