@@ -25,6 +25,8 @@ setup 保留已有 backend/.env，首次运行时生成本地 JWT 密钥。数�
 # 新专用开发库
 npm.cmd run db:init
 npm.cmd run db:seed
+# 可选：载入约 500 条真实印刷版本（Scryfall），用于测试卡牌搜索
+npm.cmd run db:seed:cards
 # 现有开发库也可验证 seed 幂等、约束及消息重连读取
 npm.cmd run db:test
 ```
