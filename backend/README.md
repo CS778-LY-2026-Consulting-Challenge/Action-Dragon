@@ -155,6 +155,19 @@ src/
   change the controller, the cookie or the guard.
 - **Google login.** Email-only for now, which is all the demo needs.
 
+## Import a Scryfall catalog
+
+From the backend directory, configure the local PostgreSQL connection as for
+`db:init`, apply the team migrations, then run:
+
+```sh
+npm run db:import-catalog -- path/to/scryfall-default-cards.jsonl
+```
+
+The input is an uncompressed JSONL file with one Scryfall printing per line.
+A small file containing a few complete lines works for a smoke test. Importing
+the same file twice preserves catalog IDs and reports unchanged records.
+
 ## Conventions
 
 Commit messages are checked automatically:
