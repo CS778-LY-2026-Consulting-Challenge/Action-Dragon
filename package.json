@@ -30,6 +30,7 @@
     "db:generate": "npm run db:generate --prefix backend",
     "db:init": "npm run db:init --prefix backend",
     "db:seed": "npm run db:seed --prefix backend",
+    "db:seed:cards": "npm run db:seed:cards --prefix backend",
     "db:test": "npm run db:test --prefix backend",
     "db:status": "npm run db:status --prefix backend"
   },

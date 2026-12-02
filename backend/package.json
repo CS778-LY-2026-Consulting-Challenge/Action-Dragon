@@ -21,6 +21,7 @@
     "db:generate": "prisma generate",
     "db:init": "node scripts/init-db.cjs",
     "db:seed": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/seed.js",
+    "db:seed:cards": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/seed-cards.js",
     "db:test": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/smoke.js",
     "db:status": "prisma migrate status",
     "lint:staged": "eslint --fix"
