@@ -88,6 +88,23 @@ model CardCatalog {
   setCode         String         @map("set_code") @db.Text
   collectorNumber String         @map("collector_number") @db.Text
   imageUrl        String?        @map("image_url") @db.Text
+  lang            String?        @db.Text
+  setName         String?        @map("set_name") @db.Text
+  rarity          String?        @db.Text
+  releasedAt      DateTime?      @map("released_at") @db.Date
+  imageUris       Json?          @map("image_uris") @db.JsonB
+  artist          String?        @db.Text
+  finishes        String[]       @default([])
+  layout          String?        @db.Text
+  manaCost        String?        @map("mana_cost") @db.Text
+  typeLine        String?        @map("type_line") @db.Text
+  oracleText      String?        @map("oracle_text") @db.Text
+  prices          Json?          @db.JsonB
+  priceUsd        Decimal?       @map("price_usd") @db.Decimal(10, 2)
+  priceUsdFoil    Decimal?       @map("price_usd_foil") @db.Decimal(10, 2)
+  priceUpdatedAt  DateTime?      @map("price_updated_at") @db.Timestamptz(3)
+  digital         Boolean?
+  cardFaces       Json?          @map("card_faces") @db.JsonB
   items           Item[]
   wishlistItems   WishlistItem[]
 

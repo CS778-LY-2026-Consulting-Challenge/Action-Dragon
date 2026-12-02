@@ -157,16 +157,35 @@ src/
 
 ## Import a Scryfall catalog
 
-From the backend directory, configure the local PostgreSQL connection as for
-`db:init`, apply the team migrations, then run:
+Run these commands from `backend/` with `NODE_ENV=development` and the local
+`action_dragon` connection configured in `.env`. Check that both migrations
+are applied before importing the bundled 20-printing sample.
 
-```sh
-npm run db:import-catalog -- path/to/scryfall-default-cards.jsonl
+```powershell
+npm run db:status
+npm run db:seed:cards -- --sample
 ```
 
-The input is an uncompressed JSONL file with one Scryfall printing per line.
-A small file containing a few complete lines works for a smoke test. Importing
-the same file twice preserves catalog IDs and reports unchanged records.
+The sample includes ordinary and multi-face printings. The three original
+business-test cards remain separate. Omitting `--sample` also seeds the
+team's larger development list. To import another local, uncompressed Scryfall
+JSONL file, supply one printing per line and its actual retrieval time:
+
+```powershell
+npm run db:import-catalog -- .\cards.jsonl --fetched-at 2026-12-02T00:00:00Z
+```
+
+Replace the example timestamp with the time your system obtained the data.
+A record's `price_observed_at` takes precedence. Without either timestamp the
+importer uses the import start time. On replays, supply the original observation
+time to preserve snapshot timestamps. Prices, USD amounts and their timestamp
+update together. An older snapshot cannot overwrite newer prices.
+
+The importer upserts by `scryfall_id` and retains local UUIDs used by items and
+wishlists. It skips digital-only printings, unknown digital status and missing or
+invalid Oracle IDs, and reports counts by reason. Invalid input rolls back the
+file. An identical sample replay reports 20 accepted records and zero changes
+when the catalog already matches. See the [database field dictionary](../docs/database-schema.md).
 
 ## Conventions
 

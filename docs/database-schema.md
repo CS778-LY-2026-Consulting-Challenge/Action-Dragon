@@ -1,6 +1,6 @@
 # 数据库设计 · Action Dragon
 
-版本 `20261201000100_team_foundation` 在 PostgreSQL 17 中创建以下九张业务表。Hardian 负责评审公共 Prisma 模型与迁移。SQL 迁移同时管理 Prisma 模型无法描述的检查、部分唯一索引和触发器。
+V1 迁移 `20261201000100_team_foundation` 在 PostgreSQL 17 中创建九张业务表。V2 迁移 `20261202000200_expand_card_catalog` 将 card_catalog 扩展为 24 列，九张业务表共 88 列。Hardian 负责评审公共 Prisma 模型与迁移。SQL 迁移同时管理 Prisma 模型无法描述的检查、部分唯一索引和触发器。
 
 ## 实体关系
 
@@ -69,7 +69,7 @@ erDiagram
 
 ### card_catalog
 
-每行一个印刷版本，同一张卡可有多个版本。
+每行一个印刷版本，同一张卡可有多个版本。V2 保留 V1 的七个字段与引用关系，新增十七个字段。原有记录的新增字段中，finishes 默认为空数组，其余十六列均为 NULL。
 
 | 字段             | PostgreSQL 类型 | 可空 | 默认值            | 约束及用途                             |
 | ---------------- | --------------- | ---- | ----------------- | -------------------------------------- |
@@ -80,6 +80,23 @@ erDiagram
 | set_code         | text            | 否   | —                 | 系列代码                               |
 | collector_number | text            | 否   | —                 | 可含字母的收藏编号                     |
 | image_url        | text            | 是   | NULL              | 可选图片地址                           |
+| lang             | text            | 是   | NULL              | 印刷语言代码                           |
+| set_name         | text            | 是   | NULL              | 系列全名                               |
+| rarity           | text            | 是   | NULL              | 稀有度                                 |
+| released_at      | date            | 是   | NULL              | 发行日期                               |
+| image_uris       | jsonb           | 是   | NULL              | 整张卡的各尺寸图片地址                 |
+| artist           | text            | 是   | NULL              | 整张卡的画师                           |
+| finishes         | text[]          | 否   | 空数组 {}         | 印刷版本可用的表面工艺；未知时为空数组 |
+| layout           | text            | 是   | NULL              | 版面类型                               |
+| mana_cost        | text            | 是   | NULL              | 整张卡的法术力费用                     |
+| type_line        | text            | 是   | NULL              | 类型行                                 |
+| oracle_text      | text            | 是   | NULL              | 规则原文                               |
+| prices           | jsonb           | 是   | NULL              | 原始价格对象                           |
+| price_usd        | decimal(10,2)   | 是   | NULL              | 美元普通版报价                         |
+| price_usd_foil   | decimal(10,2)   | 是   | NULL              | 美元闪版报价                           |
+| price_updated_at | timestamptz(3)  | 是   | NULL              | 本系统取得价格快照的时间               |
+| digital          | boolean         | 是   | NULL              | 是否仅有数字版；NULL 表示未知          |
+| card_faces       | jsonb           | 是   | NULL              | 按顺序保存的各牌面数据                 |
 
 ### collections
 
@@ -180,7 +197,7 @@ Finish 取 NONFOIL、FOIL、OTHER、UNKNOWN。Condition 取 NM、LP、MP、HP、
 - Hardian 的认证服务从会话取得真实用户，业务接口验证访问权。数据库校验消息发送者属于交易，HTTP 层仍须验证当前登录者身份、读权和状态。
 - Nearby API 检查双方位置授权、公开区域、未归档收藏夹和批次、正的可交换数量。任意版根据目录 oracle_id 匹配，指定版根据 card_id 匹配，同一结果按 item.id 去重。任意版的 oracle_id 需在写入前检查目录中至少存在一个版本。距离仅为区域中心间的区间。
 - Huanyu 与 Nora 在同一 item 锁下处理接受、取消、库存编辑及归档。接受数量不能超过可交换数，有活跃请求时保护归档与跨用户移动。创建时由服务查询物主、验证库存，选择地点时检查 is_active。收藏夹或批次所有权不可通过更新路径转给其他人。状态变化与权限详见 API 合同；完成暂只记录安排结束。
-- 导入真实卡牌前验证外部 ID。合成数据使用独立 UUID 及空 scryfall_id。购入金额用于记录个人成本。游戏规则、价格分析及多语言目录可通过新迁移扩展。
+- 导入真实卡牌前验证外部 ID。合成数据使用独立 UUID 及空 scryfall_id。购入金额用于记录个人成本。V2 保存卡牌规则文本、印刷语言及价格快照；购入价与目录报价各自独立。
 
 ## 待团队确认的社区扩展
 
@@ -191,4 +208,4 @@ Finish 取 NONFOIL、FOIL、OTHER、UNKNOWN。Condition 取 NM、LP、MP、HP、
 
 候选索引为 posts(group_id,created_at,id) 和 posts(author_id)。保留关联的小组和作者，分享时仅复制作者同意公开的卡名及图像快照，作者可归档自己的帖子。开放小组无需成员表。本轮迁移只包含前述九张核心表。
 
-迁移历史位于 `backend/prisma/migrations/`。已应用 SQL 的 SHA-256 为 `899606491fdc6aaa85a8c06e3df922adcf1f79b7ba6fe5a685b9edc3596cef13`。整合仅移动路径，本机验证使用 migrate status 和只读目录查询；db:init 用于新的专用开发库与隔离 CI。
+迁移历史位于 `backend/prisma/migrations/`。V1 SQL 的 SHA-256 为 `899606491fdc6aaa85a8c06e3df922adcf1f79b7ba6fe5a685b9edc3596cef13`，V2 SQL 的 SHA-256 为 `a1b8ea4e55c5f4d2afeafd7f96250e2f2542e78be4c3efe690535e0541b0f8bb`。
