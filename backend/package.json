@@ -20,6 +20,7 @@
     "db:validate": "prisma validate",
     "db:generate": "prisma generate",
     "db:init": "node scripts/init-db.cjs",
+    "db:import-catalog": "node scripts/import-card-catalog.cjs",
     "db:seed": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/seed.js",
     "db:test": "tsc -p tsconfig.scripts.json && node dist/tools/prisma/smoke.js",
     "db:status": "prisma migrate status",
