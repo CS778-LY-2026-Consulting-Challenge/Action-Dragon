@@ -99,7 +99,13 @@ async function counts(db: PrismaClient) {
     db.message.count(),
   ]);
 }
-async function rejected(db: PrismaClient, label: string, code: string, sql: Prisma.Sql) {
+async function rejected(
+  db: PrismaClient,
+  label: string,
+  code: string,
+  sql: Prisma.Sql,
+  message?: string,
+) {
   await assert.rejects(
     db.$transaction(async (tx) => {
       await tx.$executeRaw(sql);
@@ -108,9 +114,130 @@ async function rejected(db: PrismaClient, label: string, code: string, sql: Pris
     (e) =>
       e instanceof Prisma.PrismaClientKnownRequestError &&
       e.code === 'P2010' &&
-      e.meta?.code === code,
+      e.meta?.code === code &&
+      (!message || String(e.meta?.message).includes(message)),
   );
   console.log('Rejected:', label);
+}
+
+async function verifyTradeRequests(db: PrismaClient, reader: PrismaClient) {
+  const requesterId = id(10);
+  const ownerId = id(11);
+  // Use a separate inventory item so concurrent runs cannot affect each other's requests.
+  const item = await db.item.create({
+    data: {
+      collection: { connect: { id: id(31) } },
+      card: {
+        create: {
+          name: 'Lightning Bolt',
+          oracleId: '4457ed35-7c10-48c8-9776-456485fdf070',
+          setCode: 'sld',
+          collectorNumber: '901',
+        },
+      },
+      quantity: 1,
+      tradeQuantity: 1,
+    },
+  });
+  const itemId = item.id;
+  const data = { requesterId, ownerId, itemId };
+  async function readBothSides() {
+    const [sent, received] = await Promise.all([
+      db.tradeRequest.findMany({ where: { requesterId, itemId } }),
+      reader.tradeRequest.findMany({ where: { ownerId, itemId } }),
+    ]);
+    assert.deepEqual(sent, received);
+    assert.equal(sent.length, 1);
+    return sent[0];
+  }
+  try {
+    // Issue the same request on two independent connections to exercise the unique index.
+    const attempts = await Promise.allSettled([
+      db.tradeRequest.create({ data }),
+      reader.tradeRequest.create({ data }),
+    ]);
+    const failures = attempts.filter((r) => r.status === 'rejected');
+    assert.equal(failures.length, 1);
+    const error = failures[0].reason;
+    assert(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002');
+    const trade = await readBothSides();
+    assert.equal(trade.status, 'PENDING');
+    assert.equal(trade.quantity, 1);
+    assert.equal(trade.venueId, null);
+    console.log('Concurrent requests produced one pending trade visible to both participants.');
+
+    const tradeId = trade.id;
+    await rejected(
+      db,
+      'request for own item',
+      '23514',
+      Prisma.sql`INSERT INTO trade_requests(requester_id,owner_id,item_id) VALUES(${ownerId}::uuid,${ownerId}::uuid,${itemId}::uuid)`,
+    );
+    await rejected(
+      db,
+      'request for two copies',
+      '23514',
+      Prisma.sql`UPDATE trade_requests SET quantity=2 WHERE id=${tradeId}::uuid`,
+    );
+    for (const change of [
+      Prisma.sql`requester_id=${id(12)}::uuid`,
+      Prisma.sql`owner_id=${id(12)}::uuid`,
+      Prisma.sql`item_id=${id(41)}::uuid`,
+    ]) {
+      await rejected(
+        db,
+        'change trade identity',
+        '23514',
+        Prisma.sql`UPDATE trade_requests SET ${change} WHERE id=${tradeId}::uuid`,
+        'Trade participants and item are immutable',
+      );
+    }
+    await rejected(
+      db,
+      'accept without response time',
+      '23514',
+      Prisma.sql`UPDATE trade_requests SET status='ACCEPTED' WHERE id=${tradeId}::uuid`,
+    );
+    assert.deepEqual(await readBothSides(), trade);
+    const respondedAt = new Date(trade.createdAt.getTime() + 1000);
+    await db.tradeRequest.update({
+      where: { id: tradeId },
+      data: { status: 'ACCEPTED', respondedAt },
+    });
+    await rejected(
+      db,
+      'duplicate accepted trade',
+      '23505',
+      Prisma.sql`INSERT INTO trade_requests(requester_id,owner_id,item_id) VALUES(${requesterId}::uuid,${ownerId}::uuid,${itemId}::uuid)`,
+    );
+    await rejected(
+      db,
+      'completion before response',
+      '23514',
+      Prisma.sql`UPDATE trade_requests SET status='COMPLETED', completed_at=responded_at - interval '1 second' WHERE id=${tradeId}::uuid`,
+    );
+    await db.tradeRequest.update({
+      where: { id: tradeId },
+      data: { status: 'COMPLETED', completedAt: respondedAt },
+    });
+    assert.equal((await readBothSides()).status, 'COMPLETED');
+
+    const next = await db.tradeRequest.create({ data });
+    await db.tradeRequest.update({
+      where: { id: next.id },
+      data: { status: 'DECLINED', respondedAt: next.createdAt },
+    });
+    const retry = await reader.tradeRequest.create({ data });
+    assert.notEqual(retry.id, next.id);
+    assert.equal(retry.status, 'PENDING');
+    console.log('Verified completion, decline and a fresh request after decline.');
+  } finally {
+    await db.$transaction([
+      db.tradeRequest.deleteMany({ where: { itemId } }),
+      db.item.delete({ where: { id: itemId } }),
+      db.cardCatalog.delete({ where: { id: item.cardId } }),
+    ]);
+  }
 }
 async function main() {
   localDatabaseUrl();
@@ -121,6 +248,8 @@ async function main() {
     await seedFixtures(db);
     const first = await counts(db);
     await seedFixtures(db);
+    assert.deepEqual(await counts(db), first);
+    await verifyTradeRequests(db, reader);
     assert.deepEqual(await counts(db), first);
     await rejected(
       db,
