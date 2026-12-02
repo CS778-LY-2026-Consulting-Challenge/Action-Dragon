@@ -3,93 +3,214 @@ const { createInterface } = require('node:readline');
 const { Client } = require('pg');
 const { localDatabaseUrl } = require('./local-db.cjs');
 
-function catalogRow(card) {
-  const faces = card.card_faces ?? [];
-  let oracleId = card.oracle_id;
-  // Reversible printings can store their shared Oracle ID on both faces.
-  if (!oracleId && faces.length && faces.every((face) => face.oracle_id === faces[0].oracle_id)) {
-    oracleId = faces[0].oracle_id;
-  }
-  const row = {
+const UUID = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+function text(value, key) {
+  if (value == null) return null;
+  if (typeof value !== 'string') throw new Error('Invalid ' + key);
+  return value;
+}
+function object(value, key) {
+  if (value == null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid ' + key);
+  return value;
+}
+function strings(value, key) {
+  const result = object(value, key);
+  if (result) for (const v of Object.values(result)) text(v, key);
+  return result;
+}
+function price(value, key) {
+  if (value == null) return null;
+  if (typeof value !== 'string' || !/^\d{1,8}(?:\.\d{1,2})?$/.test(value))
+    throw new Error('Invalid DECIMAL(10,2) for ' + key);
+  return value; // pg casts the original decimal string without binary floating-point rounding.
+}
+function image(uris) {
+  return uris?.normal || uris?.large || uris?.png || uris?.small || null;
+}
+function face(raw) {
+  const f = object(raw, 'card_face');
+  if (!f || typeof f.name !== 'string') throw new Error('Invalid card face name');
+  return {
+    name: f.name,
+    mana_cost: text(f.mana_cost, 'mana_cost'),
+    type_line: text(f.type_line, 'type_line'),
+    oracle_text: text(f.oracle_text, 'oracle_text'),
+    artist: text(f.artist, 'artist'),
+    image_uris: strings(f.image_uris, 'image_uris'),
+  };
+}
+function timestamp(value) {
+  if (
+    typeof value !== 'string' ||
+    !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value) ||
+    !Number.isFinite(Date.parse(value))
+  )
+    throw new Error('Invalid price observation timestamp');
+  return new Date(value).toISOString();
+}
+function catalogRow(card, observedAt) {
+  if (!card || !UUID.test(card.id)) throw new Error('Invalid scryfall_id');
+  if (card.digital === true) return { skip: 'digital_only', id: card.id };
+  if (card.digital !== false) return { skip: 'unknown_digital_status' };
+  const faces = card.card_faces;
+  if (faces != null && !Array.isArray(faces)) throw new Error('Invalid card_faces');
+  let oracle = card.oracle_id;
+  if (!oracle && faces?.length && faces.every((f) => f?.oracle_id === faces[0]?.oracle_id))
+    oracle = faces[0]?.oracle_id;
+  if (!UUID.test(oracle)) return { skip: 'missing_or_invalid_oracle_id' };
+  for (const key of ['name', 'set', 'collector_number'])
+    if (typeof card[key] !== 'string' || !card[key].trim())
+      throw new Error('Missing or invalid ' + key);
+  const images = strings(card.image_uris, 'image_uris');
+  const cardFaces = faces?.map(face) ?? null;
+  const finishes = card.finishes ?? [];
+  if (!Array.isArray(finishes) || finishes.some((f) => typeof f !== 'string'))
+    throw new Error('Invalid finishes');
+  const prices = strings(card.prices, 'prices');
+  const released = text(card.released_at, 'released_at');
+  if (released && !/^\d{4}-\d{2}-\d{2}$/.test(released)) throw new Error('Invalid released_at');
+  return {
     scryfall_id: card.id,
-    oracle_id: oracleId,
+    oracle_id: oracle,
     name: card.name,
     set_code: card.set,
     collector_number: card.collector_number,
+    image_url: image(images) || cardFaces?.map((f) => image(f.image_uris)).find(Boolean) || null,
+    lang: text(card.lang, 'lang'),
+    set_name: text(card.set_name, 'set_name'),
+    rarity: text(card.rarity, 'rarity'),
+    released_at: released,
+    image_uris: images,
+    artist: text(card.artist, 'artist'),
+    finishes,
+    layout: text(card.layout, 'layout'),
+    mana_cost: text(card.mana_cost, 'mana_cost'),
+    type_line: text(card.type_line, 'type_line'),
+    oracle_text: text(card.oracle_text, 'oracle_text'),
+    prices,
+    price_usd: price(prices?.usd, 'usd'),
+    price_usd_foil: price(prices?.usd_foil, 'usd_foil'),
+    price_updated_at: prices ? timestamp(card.price_observed_at ?? observedAt) : null,
+    digital: false,
+    card_faces: cardFaces,
   };
-  for (const [field, value] of Object.entries(row)) {
-    if (typeof value !== 'string' || !value.trim()) throw new Error('Missing or invalid ' + field);
-  }
-  row.image_url =
-    card.image_uris?.normal ?? faces.find((f) => f.image_uris?.normal)?.image_uris.normal ?? null;
-  return row;
 }
-
-async function writeBatch(db, rows) {
-  // The internal catalog ID stays stable when a printing is imported again.
+const definitions = `scryfall_id uuid, oracle_id uuid, name text, set_code text, collector_number text, image_url text,
+lang text, set_name text, rarity text, released_at date, image_uris jsonb, artist text, finishes text[], layout text,
+mana_cost text, type_line text, oracle_text text, prices jsonb, price_usd numeric(10,2), price_usd_foil numeric(10,2), price_updated_at timestamptz, digital boolean, card_faces jsonb`;
+const columns = [
+  'scryfall_id',
+  'oracle_id',
+  'name',
+  'set_code',
+  'collector_number',
+  'image_url',
+  'lang',
+  'set_name',
+  'rarity',
+  'released_at',
+  'image_uris',
+  'artist',
+  'finishes',
+  'layout',
+  'mana_cost',
+  'type_line',
+  'oracle_text',
+  'prices',
+  'price_usd',
+  'price_usd_foil',
+  'price_updated_at',
+  'digital',
+  'card_faces',
+];
+const priceFields = new Set(['prices', 'price_usd', 'price_usd_foil', 'price_updated_at']);
+const updates = columns.slice(1);
+const incoming = updates.map((k) =>
+  priceFields.has(k)
+    ? `CASE WHEN excluded.price_updated_at IS NOT NULL AND (c.price_updated_at IS NULL OR excluded.price_updated_at >= c.price_updated_at) THEN excluded.${k} ELSE c.${k} END`
+    : `excluded.${k}`,
+);
+async function flush(db, batch) {
+  if (!batch.size) return 0;
   const result = await db.query(
-    `INSERT INTO card_catalog AS c (scryfall_id, oracle_id, name, set_code, collector_number, image_url)
-     SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(
-       scryfall_id uuid, oracle_id uuid, name text, set_code text, collector_number text, image_url text)
+    `INSERT INTO card_catalog AS c (${columns.join(', ')})
+     SELECT * FROM jsonb_to_recordset($1::jsonb) AS r(${definitions})
      ON CONFLICT (scryfall_id) DO UPDATE SET
-       (oracle_id, name, set_code, collector_number, image_url) =
-       (EXCLUDED.oracle_id, EXCLUDED.name, EXCLUDED.set_code, EXCLUDED.collector_number, EXCLUDED.image_url)
-     WHERE (c.oracle_id, c.name, c.set_code, c.collector_number, c.image_url) IS DISTINCT FROM
-       (EXCLUDED.oracle_id, EXCLUDED.name, EXCLUDED.set_code, EXCLUDED.collector_number, EXCLUDED.image_url)`,
-    [JSON.stringify(rows)],
+       (${updates.join(', ')}) = (${incoming.join(', ')})
+     WHERE ROW(${updates.map((k) => 'c.' + k).join(', ')}) IS DISTINCT FROM ROW(${incoming.join(', ')})`,
+    [JSON.stringify([...batch.values()])],
   );
+  batch.clear();
   return result.rowCount;
 }
-
-async function run() {
-  const [file] = process.argv.slice(2);
-  if (!file || process.argv.length !== 3)
-    throw new Error('Usage: npm run db:import-catalog -- <cards.jsonl>');
-  const db = new Client({ connectionString: localDatabaseUrl().href });
-  let lineNumber = 0;
-  let processed = 0;
-  let changed = 0;
-  await db.connect();
+async function importCatalog(db, file, observedAt = new Date().toISOString()) {
+  const input = createReadStream(file, { encoding: 'utf8' });
+  const lines = createInterface({ input, crlfDelay: Infinity });
+  const batch = new Map();
+  const skipped = {};
+  let changed = 0,
+    accepted = 0,
+    line = 0,
+    start = 1;
   try {
-    // A malformed line or failed batch rolls back the entire import.
     await db.query('BEGIN');
-    const input = createReadStream(file, { encoding: 'utf8' });
-    const lines = createInterface({ input, crlfDelay: Infinity });
-    const batch = [];
-    try {
-      for await (const line of lines) {
-        lineNumber++;
-        if (!line.trim()) continue;
-        try {
-          batch.push(catalogRow(JSON.parse(line)));
-        } catch (error) {
-          throw new Error(`Line ${lineNumber}: ${error.message}`);
-        }
-        processed++;
-        if (batch.length === 500) {
-          changed += await writeBatch(db, batch);
-          batch.length = 0;
-        }
+    for await (const raw of lines) {
+      line++;
+      if (!raw.trim()) continue;
+      const result = catalogRow(JSON.parse(raw), observedAt);
+      if (result.skip) {
+        skipped[result.skip] = (skipped[result.skip] ?? 0) + 1;
+        if (skipped[result.skip] <= 5) console.warn('Line ' + line + ': ' + result.skip);
+      } else {
+        accepted++;
+        batch.set(result.scryfall_id.toLowerCase(), result);
       }
-      if (batch.length) changed += await writeBatch(db, batch);
-      if (!processed) throw new Error('Input contains no card records.');
-    } finally {
-      lines.close();
-      input.destroy();
+      if (batch.size >= 500) {
+        changed += await flush(db, batch);
+        start = line + 1;
+      }
     }
+    changed += await flush(db, batch);
+    if (!accepted && !Object.keys(skipped).length)
+      throw new Error('Input contains no card records');
     await db.query('COMMIT');
-    console.log(
-      `Processed ${processed}; inserted or updated ${changed}; unchanged ${processed - changed}.`,
-    );
-  } catch (error) {
+    return { accepted, insertedOrUpdated: changed, skipped };
+  } catch (e) {
     await db.query('ROLLBACK');
-    throw error;
+    throw new Error(
+      `Lines ${start}–${line} (current line ${line}), import rolled back: ${e.message}`,
+    );
+  } finally {
+    lines.close();
+    input.destroy();
+  }
+}
+async function main() {
+  const [file, option, value, ...extra] = process.argv.slice(2);
+  if (
+    !file ||
+    extra.length ||
+    (option !== undefined &&
+      (option !== '--fetched-at' ||
+        !value ||
+        !/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(value)))
+  )
+    throw new Error(
+      'Usage: db:import-catalog -- <cards.jsonl> [--fetched-at <ISO timestamp with zone>]',
+    );
+  const observedAt = (value ? new Date(value) : new Date()).toISOString();
+  const db = new Client({ connectionString: localDatabaseUrl().href });
+  try {
+    await db.connect();
+    console.log(await importCatalog(db, file, observedAt));
   } finally {
     await db.end();
   }
 }
-
-run().catch((error) => {
-  console.error('Catalog import failed:', error.message);
-  process.exitCode = 1;
-});
+module.exports = { catalogRow, importCatalog };
+if (require.main === module)
+  main().catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });

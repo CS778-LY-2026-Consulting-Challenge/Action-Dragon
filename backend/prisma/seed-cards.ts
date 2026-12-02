@@ -1,33 +1,32 @@
 import 'dotenv/config';
+import { execFileSync } from 'node:child_process';
 import { PrismaClient } from '@prisma/client';
 import { localDatabaseUrl } from '../scripts/local-db.cjs';
 import { devCards } from './dev-cards';
 
 /**
- * Loads a small card catalogue for local development (npm run db:seed:cards).
- * Safe to run again: rows are matched on scryfall_id and updated in place.
+ * --sample imports only the 20 curated printings. The default also makes the
+ * team's original development list available without replacing richer rows.
  */
 async function seedCards(db: PrismaClient) {
   localDatabaseUrl();
-  for (const card of devCards) {
-    await db.cardCatalog.upsert({
-      where: { scryfallId: card.scryfallId },
-      update: {
-        oracleId: card.oracleId,
-        name: card.name,
-        setCode: card.setCode,
-        collectorNumber: card.collectorNumber,
-        imageUrl: card.imageUrl,
-      },
-      create: card,
-    });
+  const args = process.argv.slice(2);
+  if (args.length && !(args.length === 1 && args[0] === '--sample')) {
+    throw new Error('Usage: db:seed:cards [-- --sample]');
   }
-  return devCards.length;
+  if (!args.includes('--sample')) {
+    await db.cardCatalog.createMany({ data: devCards, skipDuplicates: true });
+  }
+  execFileSync(
+    process.execPath,
+    ['scripts/import-card-catalog.cjs', 'prisma/samples/catalog-20.ndjson'],
+    {
+      stdio: 'inherit',
+    },
+  );
 }
-
 const db = new PrismaClient();
 seedCards(db)
-  .then((count) => console.log(`card_catalog: ${count} development printings available.`))
   .catch((e) => {
     console.error(e.message);
     process.exitCode = 1;
