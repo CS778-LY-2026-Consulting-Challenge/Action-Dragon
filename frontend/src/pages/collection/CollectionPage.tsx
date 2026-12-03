@@ -33,7 +33,7 @@ export function CollectionPage() {
     return (
       <section>
         <h1>My collection</h1>
-        <p>We could not load your caeds.</p>
+        <p>We could not load your cards.</p>
         <button onClick={() => setAttempt((n) => n + 1)}>Try again</button>
       </section>
     );
