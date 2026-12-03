@@ -7,10 +7,10 @@ import { blurUnits } from "./hash.js";
 // Config const
 const CENTER = { lat: -36.8509, lng: 174.7645 }; // dummy point (central Auckland)
 const SPREAD_M = 25000; // users scattered within this distance of CENTER
-const N_USERS = 1000;
-const N_ITEMS = 30000; 
-const WISHLIST = 10;
-const COLLECTION = 100;
+const N_USERS = 3000;
+const N_ITEMS = 30000;
+const WISHLIST = 20;
+const COLLECTION = 200;
 // Search tier (radius in metres) -> H3 resolution used to index/scan that tier (See H3 docs)
 // Edge lengths (h3-js 4.x): res 5 ~9.9 km, 6 ~3.7 km, 7 ~1.4 km, 8 ~531 m, 9 ~201 m.
 // k = ceil(radius / edge) rings are scanned: 7 cells at k=1, 19 at k=2, 37 at k=3.
@@ -48,12 +48,13 @@ const distM = (a, b) => greatCircleDistance([a.lat, a.lng], [b.lat, b.lng], "m")
 // Dummy users set ups
 function randomItems(count) {
   const s = new Set();
-  while (s.size < count) s.add(rand(N_ITEMS));
+  while (s.size < count)
+     s.add(rand(N_ITEMS));
   return s;
 }
 
 const users = Array.from({ length: N_USERS }, (_, id) => {
-  const p = offsetPoint(
+  const p = offsetPoint(  
     CENTER.lat, CENTER.lng,
     (Math.random() * 2 - 1) * SPREAD_M,
     (Math.random() * 2 - 1) * SPREAD_M,
