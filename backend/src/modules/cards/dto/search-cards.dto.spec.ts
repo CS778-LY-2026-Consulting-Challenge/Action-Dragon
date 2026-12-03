@@ -24,6 +24,16 @@ describe('SearchCardsDto', () => {
     expect(errors.map((e) => e.property)).toContain('q');
   });
 
+  it('accepts oracleId without q', async () => {
+    const { errors } = await check({ oracleId: '4457ed35-7c10-48c8-9776-456485fdf070' });
+    expect(errors).toHaveLength(0);
+  });
+
+  it('rejects an oracleId that is not a UUID', async () => {
+    const { errors } = await check({ oracleId: 'bolt' });
+    expect(errors.map((e) => e.property)).toContain('oracleId');
+  });
+
   it('rejects an empty q after trimming', async () => {
     const { errors } = await check({ q: '   ' });
     expect(errors.map((e) => e.property)).toContain('q');

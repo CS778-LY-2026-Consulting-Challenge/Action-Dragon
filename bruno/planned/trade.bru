@@ -1,0 +1,17 @@
+meta {
+  name: [Planned - unimplemented] trade
+  type: http
+  seq: 29
+}
+
+get {
+  url: {{baseUrl}}/trades/requests/{{tradeId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

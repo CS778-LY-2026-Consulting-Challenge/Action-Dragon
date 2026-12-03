@@ -1,0 +1,218 @@
+import { randomUUID } from 'node:crypto';
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
+import { JwtService } from '@nestjs/jwt';
+import cookieParser from 'cookie-parser';
+import request from 'supertest';
+import { AppModule } from '@/app.module';
+import { ResponseInterceptor } from '@/common/interceptors/response.interceptor';
+import { AUTH_COOKIE_NAME } from '@/modules/auth/auth.config';
+import { PrismaService } from '@/prisma/prisma.service';
+import { localDatabaseUrl } from '../scripts/local-db.cjs';
+
+describe('/api/trades/requests', () => {
+  const requesterId = randomUUID();
+  const otherRequesterId = randomUUID();
+  const ownerId = randomUUID();
+  const collectionId = randomUUID();
+  const requesterCollectionId = randomUUID();
+  const collections = [collectionId, requesterCollectionId];
+  const cardId = randomUUID();
+  let app: INestApplication;
+  let db: PrismaService;
+  let jwt: JwtService;
+
+  const post = (body: object, userId?: string) => {
+    const call = request(app.getHttpServer()).post('/api/trades/requests');
+    if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
+    return call.send(body);
+  };
+
+  const list = (userId?: string, query: Record<string, string | number> = {}) => {
+    const call = request(app.getHttpServer()).get('/api/trades/requests').query(query);
+    if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
+    return call;
+  };
+
+  beforeAll(async () => {
+    localDatabaseUrl();
+    const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
+    app = module.createNestApplication();
+    app.setGlobalPrefix('api');
+    app.use(cookieParser());
+    app.useGlobalPipes(
+      new ValidationPipe({ transform: true, whitelist: true, forbidNonWhitelisted: true }),
+    );
+    app.useGlobalInterceptors(new ResponseInterceptor());
+    await app.init();
+    jwt = app.get(JwtService);
+    db = app.get(PrismaService);
+    await db.$transaction([
+      db.user.createMany({
+        data: [requesterId, otherRequesterId, ownerId].map((id) => ({
+          id,
+          displayName: 'Trade test',
+          email: id + '@example.invalid',
+          passwordHash: 'unused',
+        })),
+      }),
+      db.collection.create({ data: { id: collectionId, userId: ownerId, name: 'Trade test' } }),
+      db.collection.create({
+        data: { id: requesterCollectionId, userId: requesterId, name: 'Trade test' },
+      }),
+      db.cardCatalog.create({
+        data: {
+          id: cardId,
+          name: 'Trade test card',
+          oracleId: randomUUID(),
+          setCode: 'test',
+          collectorNumber: '1',
+        },
+        select: { id: true },
+      }),
+    ]);
+  });
+
+  afterAll(async () => {
+    try {
+      if (db)
+        await db.$transaction([
+          db.tradeRequest.deleteMany({ where: { item: { collectionId: { in: collections } } } }),
+          db.item.deleteMany({ where: { collectionId: { in: collections } } }),
+          db.collection.deleteMany({ where: { id: { in: collections } } }),
+          db.cardCatalog.deleteMany({ where: { id: cardId } }),
+          db.user.deleteMany({ where: { id: { in: [requesterId, otherRequesterId, ownerId] } } }),
+        ]);
+    } finally {
+      await app?.close();
+    }
+  });
+
+  const item = (tradeQuantity = 1, archivedAt: Date | null = null) =>
+    db.item.create({ data: { collectionId, cardId, quantity: 1, tradeQuantity, archivedAt } });
+
+  it('lists only participating trades, filters both directions and pages equal timestamps', async () => {
+    const firstItem = await item();
+    const secondItem = await db.item.create({
+      data: { collectionId: requesterCollectionId, cardId, quantity: 1 },
+    });
+    const createdAt = new Date();
+    const common = { status: 'DECLINED' as const, createdAt, respondedAt: createdAt };
+    const outgoing = await db.tradeRequest.create({
+      data: { ...common, requesterId, ownerId, itemId: firstItem.id },
+    });
+    const incoming = await db.tradeRequest.create({
+      data: { ...common, requesterId: ownerId, ownerId: requesterId, itemId: secondItem.id },
+    });
+    // This row has the same status and timestamp but neither party is requesterId.
+    await db.tradeRequest.create({
+      data: { ...common, requesterId: otherRequesterId, ownerId, itemId: firstItem.id },
+    });
+    await db.tradeRequest.create({ data: { requesterId, ownerId, itemId: firstItem.id } });
+
+    const filter = { status: 'DECLINED' };
+    const sent = (await list(requesterId, { ...filter, direction: 'outgoing' }).expect(200)).body
+      .data;
+    const received = (await list(requesterId, { ...filter, direction: 'incoming' }).expect(200))
+      .body.data;
+    expect(sent.items).toHaveLength(1);
+    expect(sent.items[0]).toMatchObject({
+      id: outgoing.id,
+      cardName: 'Trade test card',
+      owner: { id: ownerId },
+      requester: { id: requesterId },
+    });
+    expect(Object.keys(sent.items[0].requester).sort()).toEqual(['avatarUrl', 'displayName', 'id']);
+    expect(received.items.map((t: { id: string }) => t.id)).toEqual([incoming.id]);
+    const ids = [outgoing.id, incoming.id].sort().reverse();
+    const first = (await list(requesterId, { ...filter, limit: 1 }).expect(200)).body.data;
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0].id).toBe(ids[0]);
+    expect(typeof first.nextCursor).toBe('string');
+    const second = (
+      await list(requesterId, { ...filter, limit: 1, cursor: first.nextCursor }).expect(200)
+    ).body.data;
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].id).toBe(ids[1]);
+    expect(second.nextCursor).toBeNull();
+    const empty = await list(otherRequesterId, {
+      ...filter,
+      direction: 'incoming',
+      cursor: first.nextCursor,
+    }).expect(200);
+    expect(empty.body.data).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('rejects unauthenticated reads and invalid list parameters', async () => {
+    await list().expect(401);
+    await list('user-a').expect(401);
+    await list(randomUUID()).expect(401);
+    const invalidQueries: Record<string, string | number>[] = [
+      { direction: 'other' },
+      { status: 'UNKNOWN' },
+      { limit: 101 },
+      { limit: 0 },
+      { cursor: 'invalid' },
+      { ownerId },
+    ];
+    for (const query of invalidQueries) {
+      await list(requesterId, query).expect(400);
+    }
+  });
+
+  it('persists one pending request for two concurrent submissions', async () => {
+    const itemId = (await item()).id;
+    const results = await Promise.all([
+      post({ itemId }, requesterId),
+      post({ itemId }, requesterId),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
+    const created = results.find((r) => r.status === 201)!.body.data;
+    expect(created).toMatchObject({
+      itemId,
+      cardName: 'Trade test card',
+      status: 'PENDING',
+      quantity: 1,
+      venue: null,
+      requester: { id: requesterId },
+      owner: { id: ownerId },
+    });
+    expect(Object.keys(created.owner).sort()).toEqual(['avatarUrl', 'displayName', 'id']);
+    expect(await db.tradeRequest.count({ where: { itemId } })).toBe(1);
+    await post({ itemId }, otherRequesterId).expect(201);
+  });
+
+  it('requires a database user and accepts only an item UUID', async () => {
+    const itemId = randomUUID();
+    await post({ itemId }).expect(401);
+    await post({ itemId }, 'user-a').expect(401);
+    await post({ itemId }, randomUUID()).expect(401);
+    await post({}, requesterId).expect(400);
+    await post({ itemId: 'invalid' }, requesterId).expect(400);
+    await post({ itemId, ownerId }, requesterId).expect(400);
+  });
+
+  it('rejects self requests, missing or archived items and unavailable copies', async () => {
+    const itemId = (await item()).id;
+    await post({ itemId }, ownerId).expect(400);
+    await post({ itemId: randomUUID() }, requesterId).expect(404);
+    await post({ itemId: (await item(1, new Date())).id }, requesterId).expect(404);
+    await post({ itemId: (await item(0)).id }, requesterId).expect(409);
+    await db.tradeRequest.create({
+      data: {
+        requesterId: otherRequesterId,
+        ownerId,
+        itemId,
+        status: 'ACCEPTED',
+        respondedAt: new Date(Date.now() + 1000),
+      },
+    });
+    await post({ itemId }, requesterId).expect(409);
+    await db.collection.update({ where: { id: collectionId }, data: { archivedAt: new Date() } });
+    try {
+      await post({ itemId }, requesterId).expect(404);
+    } finally {
+      await db.collection.update({ where: { id: collectionId }, data: { archivedAt: null } });
+    }
+  });
+});

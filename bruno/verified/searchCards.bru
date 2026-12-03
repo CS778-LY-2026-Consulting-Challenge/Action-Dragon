@@ -1,0 +1,20 @@
+meta {
+  name: searchCards
+  type: http
+  seq: 7
+}
+
+get {
+  url: {{baseUrl}}/cards/search?q=Fixture&setCode=AD1
+  body: none
+  auth: none
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(200);
+    const row = res.getBody().data.items[0];
+    expect(row.name).to.equal("Fixture Ember Drake");
+    expect(row).to.have.all.keys("id","oracleId","name","setCode","collectorNumber","imageUrl","setName","typeLine","manaCost","oracleText","rarity","finishes","releasedAt");
+  });
+}

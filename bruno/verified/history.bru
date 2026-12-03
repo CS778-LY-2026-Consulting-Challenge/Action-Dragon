@@ -1,0 +1,17 @@
+meta {
+  name: history
+  type: http
+  seq: 33
+}
+
+get {
+  url: {{baseUrl}}/trades/requests/{{tradeId}}/messages
+  body: none
+  auth: none
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

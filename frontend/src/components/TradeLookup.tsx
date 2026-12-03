@@ -14,7 +14,7 @@ export function TradeLookup({ chat = false }: { chat?: boolean }) {
       <label className="grid gap-2">
         Trade request ID
         <input
-          className="rounded border border-stone-400 px-3 py-2"
+          className="field rounded-xl px-3 py-2"
           required
           pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
           placeholder="UUID"
@@ -22,9 +22,7 @@ export function TradeLookup({ chat = false }: { chat?: boolean }) {
           onChange={(e) => setId(e.target.value)}
         />
       </label>
-      <button className="rounded bg-stone-900 px-4 py-2 text-white">
-        Open {chat ? 'chat' : 'details'}
-      </button>
+      <button className="button button-primary">Open {chat ? 'chat' : 'details'}</button>
     </form>
   );
 }

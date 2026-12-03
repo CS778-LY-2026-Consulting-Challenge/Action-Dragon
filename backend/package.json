@@ -15,6 +15,8 @@
     "format": "prettier --write src prisma scripts",
     "type-check": "tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
     "test": "jest --passWithNoTests",
+    "test:trades": "jest --roots ../test --runTestsByPath test/trades.http.spec.ts --runInBand",
+    "test:cards": "jest --roots ../test --runTestsByPath test/cards.http.spec.ts --runInBand",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "db:validate": "prisma validate",

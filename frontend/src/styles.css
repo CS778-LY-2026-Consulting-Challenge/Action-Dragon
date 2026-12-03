@@ -1,82 +1,156 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* Liquid Glass theme, from the team's Figma design and MTG Collection App prototype. */
 :root {
+  color-scheme: dark;
   font-family: Inter, 'Segoe UI', sans-serif;
-  color: #252821;
-  background: #faf9f5;
+  color: var(--ink);
+  background: var(--bg);
+  --bg: #090a0e;
+  --ink: #f7f7fb;
+  --muted: #a3a6b2;
+  --subtle: #777b88;
+  --glass-fill: rgba(31, 33, 42, 0.52);
+  --glass-fill-strong: rgba(34, 36, 46, 0.82);
+  --glass-highlight: rgba(255, 255, 255, 0.16);
+  --stroke: rgba(255, 255, 255, 0.095);
+  --stroke-strong: rgba(255, 255, 255, 0.17);
+  --shadow-soft: 0 18px 42px rgba(0, 0, 0, 0.24);
+  --shadow-deep: 0 28px 72px rgba(0, 0, 0, 0.42);
+  --blur: 28px;
+  --radius-sm: 11px;
+  --radius-md: 16px;
+  --radius-lg: 22px;
+  --ease-liquid: cubic-bezier(0.22, 0.8, 0.26, 1);
+  --violet: #8d7aff;
+  --violet-bright: #b0a3ff;
+  --blue: #5aaeff;
+  --danger: #ff6b7a;
 }
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  isolation: isolate;
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: '';
+  position: fixed;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(ellipse at 76% -8%, rgba(103, 87, 222, 0.19), transparent 34%),
+    radial-gradient(ellipse at 108% 58%, rgba(40, 116, 181, 0.12), transparent 36%),
+    radial-gradient(ellipse at 18% 108%, rgba(76, 58, 152, 0.11), transparent 38%),
+    linear-gradient(145deg, #0b0c11 0%, #090a0e 54%, #0b0d13 100%);
+}
+
+/* App shell */
 header {
-  padding: 1rem clamp(1rem, 4vw, 4rem);
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  padding: 0.9rem clamp(1rem, 3vw, 2rem);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
-  background: #20372d;
-  color: white;
+  border-bottom: 1px solid var(--stroke);
+  background: rgba(11, 12, 17, 0.72);
+  backdrop-filter: blur(var(--blur)) saturate(1.35);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(1.35);
 }
 .brand {
-  font-family: Georgia, serif;
-  font-size: 1.7rem;
-  letter-spacing: -0.04em;
+  font:
+    800 1.3rem/1 Manrope,
+    Inter,
+    sans-serif;
+  letter-spacing: -0.03em;
+  background: linear-gradient(90deg, #f7f7fb 30%, var(--violet-bright));
+  background-clip: text;
+  -webkit-background-clip: text;
+  color: transparent;
 }
 .service {
-  font-size: 0.85rem;
+  font-size: 0.8rem;
+  color: var(--muted);
 }
 .frame {
   display: grid;
-  grid-template-columns: minmax(13rem, 19rem) minmax(0, 1fr);
-  min-height: calc(100vh - 4rem);
+  grid-template-columns: 264px minmax(0, 1fr);
+  min-height: calc(100vh - 3.6rem);
 }
-nav {
-  padding: 2rem clamp(1rem, 3vw, 3rem);
-  border-right: 1px solid #d8dacf;
+.frame > nav {
+  padding: 1.5rem 1rem;
+  border-right: 1px solid var(--stroke);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), rgba(255, 255, 255, 0.01));
 }
-nav h2 {
-  margin: 0.7rem 0 0.4rem;
-  color: #596454;
-  font-size: 0.75rem;
+.frame > nav h2 {
+  margin: 0.7rem 0.75rem 0.45rem;
+  color: var(--subtle);
+  font-size: 0.68rem;
   text-transform: uppercase;
   letter-spacing: 0.12em;
   font-weight: 700;
 }
 .navlinks {
   display: grid;
-  margin-bottom: 1.3rem;
+  gap: 0.15rem;
+  margin-bottom: 1.1rem;
 }
 .navlinks a {
-  padding: 0.45rem 0.75rem;
-  border-radius: 0.3rem;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  color: #c9cbd3;
+  font-weight: 500;
+  transition:
+    background 0.18s,
+    color 0.18s,
+    border-color 0.18s;
 }
-.navlinks a:hover,
-.active {
-  background: #e2eadf;
-  color: #193e27;
+.navlinks a:hover {
+  color: white;
+  background: rgba(255, 255, 255, 0.06);
+}
+.navlinks a.active {
+  color: white;
+  background: linear-gradient(105deg, rgba(144, 125, 255, 0.25), rgba(104, 89, 215, 0.09));
+  border-color: rgba(174, 159, 255, 0.2);
+  box-shadow:
+    inset 0 1px rgba(255, 255, 255, 0.12),
+    0 8px 20px rgba(38, 28, 96, 0.13);
 }
 main {
-  padding: clamp(1.75rem, 5vw, 5rem);
+  padding: clamp(1.5rem, 4vw, 3rem);
 }
 h1 {
-  font-family: Georgia, serif;
+  font:
+    800 clamp(1.9rem, 3.2vw, 2.6rem) / 1.1 Manrope,
+    Inter,
+    sans-serif;
   letter-spacing: -0.04em;
-  font-size: clamp(2.3rem, 5vw, 4.5rem);
-  line-height: 1.05;
-  margin-bottom: 1.2rem;
+  margin-bottom: 0.9rem;
 }
 a:focus-visible,
 button:focus-visible,
-input:focus-visible {
-  outline: 3px solid #be843d;
-  outline-offset: 2px;
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: 2px solid rgba(190, 179, 255, 0.96);
+  outline-offset: 3px;
 }
 @media (max-width: 720px) {
   .frame {
     display: block;
   }
-  nav {
-    padding: 1rem;
+  .frame > nav {
+    padding: 0.75rem 1rem;
     border-right: 0;
-    border-bottom: 1px solid #d8dacf;
+    border-bottom: 1px solid var(--stroke);
   }
   .navlinks {
     display: flex;
@@ -85,9 +159,137 @@ input:focus-visible {
   }
   .navlinks a {
     font-size: 0.9rem;
-    padding: 0.35rem 0.55rem;
+    padding: 0.35rem 0.6rem;
   }
-  nav h2 {
-    margin-top: 0.25rem;
+  .frame > nav h2 {
+    margin: 0.25rem 0.6rem 0.3rem;
+  }
+}
+
+/* Reusable surfaces and controls */
+@layer components {
+  .glass-panel {
+    background:
+      linear-gradient(
+        132deg,
+        rgba(255, 255, 255, 0.078) 0%,
+        rgba(255, 255, 255, 0.025) 34%,
+        rgba(132, 145, 255, 0.025) 62%,
+        rgba(255, 255, 255, 0.04) 100%
+      ),
+      var(--glass-fill);
+    border: 1px solid var(--stroke);
+    box-shadow:
+      inset 0 1px var(--glass-highlight),
+      inset 0 -1px rgba(0, 0, 0, 0.13),
+      var(--shadow-soft);
+    backdrop-filter: blur(var(--blur)) saturate(1.35);
+    -webkit-backdrop-filter: blur(var(--blur)) saturate(1.35);
+  }
+  .field {
+    border: 1px solid rgba(255, 255, 255, 0.145);
+    background:
+      linear-gradient(115deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.035) 42%),
+      rgba(24, 26, 34, 0.7);
+    color: var(--ink);
+    box-shadow:
+      inset 0 1px rgba(255, 255, 255, 0.17),
+      0 14px 34px rgba(0, 0, 0, 0.22);
+    transition:
+      border-color 0.18s,
+      box-shadow 0.18s;
+  }
+  .field::placeholder {
+    color: var(--subtle);
+  }
+  .field:hover {
+    border-color: rgba(255, 255, 255, 0.22);
+  }
+  .field:focus {
+    border-color: rgba(166, 151, 255, 0.58);
+    box-shadow:
+      inset 0 1px rgba(255, 255, 255, 0.2),
+      0 0 0 4px rgba(139, 120, 255, 0.085),
+      0 22px 52px rgba(0, 0, 0, 0.31);
+  }
+  .button {
+    min-height: 44px;
+    padding: 0 1.1rem;
+    border-radius: 12px;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    gap: 0.45rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+    transition:
+      transform 0.22s var(--ease-liquid),
+      border-color 0.22s,
+      background 0.22s,
+      box-shadow 0.22s;
+  }
+  .button:hover {
+    transform: translateY(-2px);
+  }
+  .button:active {
+    transform: scale(0.97);
+  }
+  .button:disabled {
+    opacity: 0.5;
+    cursor: wait;
+    transform: none;
+  }
+  .button-primary {
+    color: white;
+    border: 1px solid rgba(201, 193, 255, 0.29);
+    background: linear-gradient(155deg, #9483ff 0%, #7460ec 58%, #6654d9 100%);
+    box-shadow:
+      inset 0 1px rgba(255, 255, 255, 0.38),
+      0 9px 22px rgba(76, 59, 189, 0.22);
+  }
+  .button-secondary {
+    color: #dedfe5;
+    border: 1px solid var(--stroke);
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.075), rgba(255, 255, 255, 0.025));
+    box-shadow: inset 0 1px rgba(255, 255, 255, 0.085);
+  }
+  .button-secondary:hover {
+    border-color: var(--stroke-strong);
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.04));
+  }
+  .skeleton {
+    position: relative;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.055);
+  }
+  .skeleton::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.09), transparent);
+    animation: shimmer 1.25s infinite;
+  }
+}
+@keyframes shimmer {
+  to {
+    transform: translateX(100%);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .glass-panel,
+  header {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: #15161d;
   }
 }

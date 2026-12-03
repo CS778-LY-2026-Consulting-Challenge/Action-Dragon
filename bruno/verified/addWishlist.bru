@@ -1,0 +1,24 @@
+meta {
+  name: addWishlist
+  type: http
+  seq: 21
+}
+
+post {
+  url: {{baseUrl}}/wishlist
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "cardId": "{{cardId}}",
+    "quantity": 1
+  }
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

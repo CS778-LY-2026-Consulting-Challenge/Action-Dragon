@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] createCollection
+  type: http
+  seq: 11
+}
+
+post {
+  url: {{baseUrl}}/collections
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "name": "Example binder"
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

@@ -41,6 +41,32 @@ describe('CardsService.search', () => {
     expect(findMany.mock.calls[0][0].where.setCode).toEqual({ equals: '2X2', mode: 'insensitive' });
   });
 
+  it('lists one card’s printings newest first when oracleId is given', async () => {
+    findMany.mockResolvedValue([]);
+
+    await service.search({ oracleId: card(1).oracleId });
+
+    const args = findMany.mock.calls[0][0];
+    expect(args.where).toEqual({ oracleId: card(1).oracleId });
+    expect(args.orderBy[0]).toEqual({ releasedAt: { sort: 'desc', nulls: 'last' } });
+  });
+
+  it('returns the display fields Search and Card details need', async () => {
+    findMany.mockResolvedValue([]);
+
+    await service.search({ q: 'bolt' });
+
+    expect(findMany.mock.calls[0][0].select).toMatchObject({
+      setName: true,
+      typeLine: true,
+      manaCost: true,
+      oracleText: true,
+      rarity: true,
+      finishes: true,
+      releasedAt: true,
+    });
+  });
+
   it('returns nextCursor only when there is another page', async () => {
     findMany.mockResolvedValue([card(1), card(2), card(3)]);
 

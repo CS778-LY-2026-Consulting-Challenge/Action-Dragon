@@ -1,4 +1,4 @@
-import type { HealthResponse, ApiErrorBody, ApiResponse, CollectionItem } from '../types/api';
+import type { HealthResponse, ApiResponse, CollectionItem } from '../types/api';
 const base = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 export class ApiError extends Error {
   constructor(
@@ -6,25 +6,45 @@ export class ApiError extends Error {
     message: string,
   ) {
     super(message);
+    this.name = 'ApiError';
   }
 }
+
 export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const response = await fetch(base + path, { ...options, credentials: 'include' });
-  if (!response.ok) {
-    const error: Partial<ApiErrorBody> = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, [error.message || response.statusText].flat().join(' · '));
-  }
   if (response.status === 204) return undefined as T;
-  const envelope: ApiResponse<T> = await response.json();
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error;
+  }
+  if (!response.ok) {
+    const message =
+      payload && typeof payload === 'object' && 'message' in payload ? payload.message : undefined;
+    const detail = Array.isArray(message)
+      ? message.filter((part) => typeof part === 'string').join(' · ')
+      : message;
+    throw new ApiError(
+      response.status,
+      typeof detail === 'string' && detail ? detail : response.statusText || 'Request failed',
+    );
+  }
   if (
-    !envelope ||
-    typeof envelope !== 'object' ||
-    !('data' in envelope) ||
-    typeof envelope.message !== 'string'
-  )
+    !payload ||
+    typeof payload !== 'object' ||
+    !('data' in payload) ||
+    !('message' in payload) ||
+    typeof payload.message !== 'string'
+  ) {
     throw new ApiError(response.status, 'Invalid API response');
-  return envelope.data;
+  }
+  return (payload as ApiResponse<T>).data;
 }
-export const getHealth = (signal: AbortSignal) => request<HealthResponse>('/health', { signal });
-// GET/api/items the signed-in user's collection,newest first
-export const getItems = (signal: AbortSignal) => request<CollectionItem[]>('/items', { signal });
+export const getHealth = (signal?: AbortSignal) => request<HealthResponse>('/health', { signal });
+
+/**
+ * GET /api/items — the signed-in user's collection, newest first.
+ * GET /api/items —— 当前登录用户的收藏，最新的排前面。
+ */
+export const getItems = (signal?: AbortSignal) => request<CollectionItem[]>('/items', { signal });

@@ -12,34 +12,79 @@ export interface ApiResponse<T> {
   message: string;
 }
 
-// The card_catalog fields the collection screen actually displays.
-export interface CollectionItemCard {
+/** Cursor page used by every list endpoint (see docs/api-contract.md). */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/**
+ * One printing from GET /api/cards/search. The display fields after imageUrl
+ * come from the Scryfall import and can be null (or missing on an older API).
+ */
+export interface CardPrinting {
   id: string;
   oracleId: string;
   name: string;
   setCode: string;
-  setName: string | null;
   collectorNumber: string;
   imageUrl: string | null;
+  setName?: string | null;
+  typeLine?: string | null;
+  manaCost?: string | null;
+  oracleText?: string | null;
+  rarity?: string | null;
+  finishes?: string[];
+  releasedAt?: string | null;
 }
 
-//  One row from GET/api/ items: user's card with data
+/** One row of GET /api/wishlist, or the result of POST /api/wishlist. */
+export interface WishlistItem {
+  id: string;
+  oracleId: string;
+  /** null means any printing of the card. */
+  cardId: string | null;
+  quantity: number;
+  createdAt: string;
+  card: {
+    name: string;
+    imageUrl: string | null;
+    setCode: string | null;
+    collectorNumber: string | null;
+  };
+}
+
+/**
+ * One row from GET /api/items: a card a player owns, with its catalogue entry.
+ * GET /api/items 返回的一条记录：玩家持有的一张卡，附带卡牌资料。
+ */
 export interface CollectionItem {
   id: string;
   collectionId: string;
   cardId: string;
 
-  // which version this copy is
+  /** Which version this copy is — not which versions exist. */
+  /** 我手上这张是哪种，不是这个印次有哪几种。 */
   finish: 'NONFOIL' | 'FOIL' | 'OTHER' | 'UNKNOWN';
+
   language: string | null;
+
+  /** UNKNOWN is the "Not sure" the add-card form offers. */
+  /** UNKNOWN 就是添加界面上那个 Not sure。 */
   condition: 'NM' | 'LP' | 'MP' | 'HP' | 'DMG' | 'UNKNOWN';
+
   quantity: number;
-  // How many copies other players may ask for. Defaults to zero
+
+  /** How many copies other players may ask for. Defaults to zero. */
+  /** 别人可以来要几张。默认 0。 */
   tradeQuantity: number;
+
   printingConfirmed: boolean;
 
-  // Cards in a deck never appear in anyone's search
+  /** Cards in a deck never appear in anyone else's search. */
+  /** 组进牌组的卡永远不出现在别人的搜索结果里。 */
   inDeck: boolean;
+
   createdAt: string;
-  card: CollectionItemCard;
+  card: CardPrinting;
 }
