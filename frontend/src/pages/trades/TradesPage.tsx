@@ -13,7 +13,7 @@ const colors = {
   COMPLETED: 'bg-emerald-400/10 text-emerald-200',
   CANCELLED: 'bg-white/10 text-muted',
 };
-const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+const date = new Intl.DateTimeFormat('en-NZ', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function TradesPage() {
   const [params] = useSearchParams();
@@ -52,7 +52,7 @@ export function TradesPage() {
       {preview ? (
         <>
           <p role="status" className="text-sm text-amber-200">
-            Sample data · Development preview
+            Sample data · Development preview. Sample IDs cannot open trade details.
           </p>
           <Rows direction={direction} items={samples(direction)} />
         </>
