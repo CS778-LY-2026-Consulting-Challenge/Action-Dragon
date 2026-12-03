@@ -1,0 +1,25 @@
+meta {
+  name: [Planned - unimplemented] createItem
+  type: http
+  seq: 17
+}
+
+post {
+  url: {{baseUrl}}/items
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "collectionId": "{{collectionId}}",
+    "cardId": "{{cardId}}",
+    "quantity": 1
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(201);
+  });
+}

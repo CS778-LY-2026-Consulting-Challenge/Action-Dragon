@@ -1,0 +1,17 @@
+meta {
+  name: trades
+  type: http
+  seq: 28
+}
+
+get {
+  url: {{baseUrl}}/trades/requests
+  body: none
+  auth: none
+}
+
+tests {
+  test("Demo session cannot access a database trade", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

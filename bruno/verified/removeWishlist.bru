@@ -1,0 +1,17 @@
+meta {
+  name: removeWishlist
+  type: http
+  seq: 22
+}
+
+delete {
+  url: {{baseUrl}}/wishlist/{{wishlistId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
