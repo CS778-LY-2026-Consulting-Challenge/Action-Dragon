@@ -1,4 +1,4 @@
-import type { HealthResponse, ApiErrorBody, ApiResponse } from '../types/api';
+import type { HealthResponse, ApiErrorBody, ApiResponse, CollectionItem } from '../types/api';
 const base = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 export class ApiError extends Error {
   constructor(
@@ -26,3 +26,5 @@ export async function request<T>(path: string, options: RequestInit = {}): Promi
   return envelope.data;
 }
 export const getHealth = (signal: AbortSignal) => request<HealthResponse>('/health', { signal });
+// GET/api/items the signed-in user's collection,newest first
+export const getItems = (signal: AbortSignal) => request<CollectionItem[]>('/items', { signal });
