@@ -53,7 +53,7 @@ export function SearchPage() {
   function openCard(card: CardGroup) {
     remember(card.name);
     setOpen(false);
-    navigate(cardPath(card.oracleId));
+    navigate(cardPath(card.oracleId), { state: { query: term } });
   }
 
   function clearSearch() {
@@ -397,7 +397,7 @@ function SearchResults({
       <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {results.groups.map((card) => (
           <li key={card.oracleId}>
-            <ResultRow card={card} />
+            <ResultRow card={card} query={query} />
           </li>
         ))}
       </ul>
@@ -423,10 +423,11 @@ function SearchResults({
   );
 }
 
-function ResultRow({ card }: { card: CardGroup }) {
+function ResultRow({ card, query }: { card: CardGroup; query: string }) {
   return (
     <Link
       to={cardPath(card.oracleId)}
+      state={{ query }}
       className="group flex h-full items-center gap-4 rounded-[17px] border border-line bg-[linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.018))] p-3 shadow-[inset_0_1px_rgba(255,255,255,.09),0_10px_26px_rgba(0,0,0,.13)] transition duration-300 hover:-translate-y-1 hover:border-[rgba(169,155,255,.35)] hover:shadow-[inset_0_1px_rgba(255,255,255,.12),0_22px_44px_rgba(0,0,0,.29)]"
     >
       <CardThumb

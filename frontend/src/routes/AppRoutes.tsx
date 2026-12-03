@@ -4,6 +4,7 @@ import { HomePage } from '../pages/home/HomePage';
 import { LoginPage } from '../pages/login/LoginPage';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SearchPage } from '../pages/search/SearchPage';
+import { CardDetailsPage } from '../pages/card-details/CardDetailsPage';
 import { CollectionPage } from '../pages/collection/CollectionPage';
 import { WishlistPage } from '../pages/wishlist/WishlistPage';
 import { ImportPage } from '../pages/import/ImportPage';
@@ -20,6 +21,7 @@ export function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/search" element={<SearchPage />} />
+        <Route path="/cards/:oracleId" element={<CardDetailsPage />} />
         <Route path="/collection" element={<CollectionPage />} />
         <Route path="/wishlist" element={<WishlistPage />} />
         <Route path="/import" element={<ImportPage />} />

@@ -37,3 +37,19 @@ export interface CardPrinting {
   finishes?: string[];
   releasedAt?: string | null;
 }
+
+/** One row of GET /api/wishlist, or the result of POST /api/wishlist. */
+export interface WishlistItem {
+  id: string;
+  oracleId: string;
+  /** null means any printing of the card. */
+  cardId: string | null;
+  quantity: number;
+  createdAt: string;
+  card: {
+    name: string;
+    imageUrl: string | null;
+    setCode: string | null;
+    collectorNumber: string | null;
+  };
+}
