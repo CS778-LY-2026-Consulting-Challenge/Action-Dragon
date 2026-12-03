@@ -10,11 +10,13 @@ import { AUTH_COOKIE_NAME } from '@/modules/auth/auth.config';
 import { PrismaService } from '@/prisma/prisma.service';
 import { localDatabaseUrl } from '../scripts/local-db.cjs';
 
-describe('POST /api/trades/requests', () => {
+describe('/api/trades/requests', () => {
   const requesterId = randomUUID();
   const otherRequesterId = randomUUID();
   const ownerId = randomUUID();
   const collectionId = randomUUID();
+  const requesterCollectionId = randomUUID();
+  const collections = [collectionId, requesterCollectionId];
   const cardId = randomUUID();
   let app: INestApplication;
   let db: PrismaService;
@@ -24,6 +26,12 @@ describe('POST /api/trades/requests', () => {
     const call = request(app.getHttpServer()).post('/api/trades/requests');
     if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
     return call.send(body);
+  };
+
+  const list = (userId?: string, query: Record<string, string | number> = {}) => {
+    const call = request(app.getHttpServer()).get('/api/trades/requests').query(query);
+    if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
+    return call;
   };
 
   beforeAll(async () => {
@@ -49,6 +57,9 @@ describe('POST /api/trades/requests', () => {
         })),
       }),
       db.collection.create({ data: { id: collectionId, userId: ownerId, name: 'Trade test' } }),
+      db.collection.create({
+        data: { id: requesterCollectionId, userId: requesterId, name: 'Trade test' },
+      }),
       db.cardCatalog.create({
         data: {
           id: cardId,
@@ -66,9 +77,9 @@ describe('POST /api/trades/requests', () => {
     try {
       if (db)
         await db.$transaction([
-          db.tradeRequest.deleteMany({ where: { item: { collectionId } } }),
-          db.item.deleteMany({ where: { collectionId } }),
-          db.collection.deleteMany({ where: { id: collectionId } }),
+          db.tradeRequest.deleteMany({ where: { item: { collectionId: { in: collections } } } }),
+          db.item.deleteMany({ where: { collectionId: { in: collections } } }),
+          db.collection.deleteMany({ where: { id: { in: collections } } }),
           db.cardCatalog.deleteMany({ where: { id: cardId } }),
           db.user.deleteMany({ where: { id: { in: [requesterId, otherRequesterId, ownerId] } } }),
         ]);
@@ -79,6 +90,75 @@ describe('POST /api/trades/requests', () => {
 
   const item = (tradeQuantity = 1, archivedAt: Date | null = null) =>
     db.item.create({ data: { collectionId, cardId, quantity: 1, tradeQuantity, archivedAt } });
+
+  it('lists only participating trades, filters both directions and pages equal timestamps', async () => {
+    const firstItem = await item();
+    const secondItem = await db.item.create({
+      data: { collectionId: requesterCollectionId, cardId, quantity: 1 },
+    });
+    const createdAt = new Date();
+    const common = { status: 'DECLINED' as const, createdAt, respondedAt: createdAt };
+    const outgoing = await db.tradeRequest.create({
+      data: { ...common, requesterId, ownerId, itemId: firstItem.id },
+    });
+    const incoming = await db.tradeRequest.create({
+      data: { ...common, requesterId: ownerId, ownerId: requesterId, itemId: secondItem.id },
+    });
+    // This row has the same status and timestamp but neither party is requesterId.
+    await db.tradeRequest.create({
+      data: { ...common, requesterId: otherRequesterId, ownerId, itemId: firstItem.id },
+    });
+    await db.tradeRequest.create({ data: { requesterId, ownerId, itemId: firstItem.id } });
+
+    const filter = { status: 'DECLINED' };
+    const sent = (await list(requesterId, { ...filter, direction: 'outgoing' }).expect(200)).body
+      .data;
+    const received = (await list(requesterId, { ...filter, direction: 'incoming' }).expect(200))
+      .body.data;
+    expect(sent.items).toHaveLength(1);
+    expect(sent.items[0]).toMatchObject({
+      id: outgoing.id,
+      cardName: 'Trade test card',
+      owner: { id: ownerId },
+      requester: { id: requesterId },
+    });
+    expect(Object.keys(sent.items[0].requester).sort()).toEqual(['avatarUrl', 'displayName', 'id']);
+    expect(received.items.map((t: { id: string }) => t.id)).toEqual([incoming.id]);
+    const ids = [outgoing.id, incoming.id].sort().reverse();
+    const first = (await list(requesterId, { ...filter, limit: 1 }).expect(200)).body.data;
+    expect(first.items).toHaveLength(1);
+    expect(first.items[0].id).toBe(ids[0]);
+    expect(typeof first.nextCursor).toBe('string');
+    const second = (
+      await list(requesterId, { ...filter, limit: 1, cursor: first.nextCursor }).expect(200)
+    ).body.data;
+    expect(second.items).toHaveLength(1);
+    expect(second.items[0].id).toBe(ids[1]);
+    expect(second.nextCursor).toBeNull();
+    const empty = await list(otherRequesterId, {
+      ...filter,
+      direction: 'incoming',
+      cursor: first.nextCursor,
+    }).expect(200);
+    expect(empty.body.data).toEqual({ items: [], nextCursor: null });
+  });
+
+  it('rejects unauthenticated reads and invalid list parameters', async () => {
+    await list().expect(401);
+    await list('user-a').expect(401);
+    await list(randomUUID()).expect(401);
+    const invalidQueries: Record<string, string | number>[] = [
+      { direction: 'other' },
+      { status: 'UNKNOWN' },
+      { limit: 101 },
+      { limit: 0 },
+      { cursor: 'invalid' },
+      { ownerId },
+    ];
+    for (const query of invalidQueries) {
+      await list(requesterId, query).expect(400);
+    }
+  });
 
   it('persists one pending request for two concurrent submissions', async () => {
     const itemId = (await item()).id;
