@@ -139,6 +139,8 @@ model Item {
   condition     Condition      @default(UNKNOWN)
   quantity      Int
   tradeQuantity Int            @default(0) @map("trade_quantity")
+  printingConfirmed Boolean    @default(false) @map("printing_confirmed")
+  inDeck        Boolean        @default(false)  @map("in_deck")
   purchasePrice Decimal?       @map("purchase_price") @db.Decimal(12, 2)
   currency      String?        @db.Char(3)
   createdAt     DateTime       @default(now()) @map("created_at") @db.Timestamptz(3)

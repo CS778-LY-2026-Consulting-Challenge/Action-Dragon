@@ -59,6 +59,8 @@ const tables = {
     'created_at',
     'updated_at',
     'archived_at',
+    'in_deck',
+    'printing_confirmed',
   ],
   wishlist_items: ['id', 'user_id', 'oracle_id', 'card_id', 'quantity', 'created_at', 'updated_at'],
   trade_requests: [

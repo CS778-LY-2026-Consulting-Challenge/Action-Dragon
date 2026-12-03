@@ -53,3 +53,38 @@ export interface WishlistItem {
     collectorNumber: string | null;
   };
 }
+
+/**
+ * One row from GET /api/items: a card a player owns, with its catalogue entry.
+ * GET /api/items 返回的一条记录：玩家持有的一张卡，附带卡牌资料。
+ */
+export interface CollectionItem {
+  id: string;
+  collectionId: string;
+  cardId: string;
+
+  /** Which version this copy is — not which versions exist. */
+  /** 我手上这张是哪种，不是这个印次有哪几种。 */
+  finish: 'NONFOIL' | 'FOIL' | 'OTHER' | 'UNKNOWN';
+
+  language: string | null;
+
+  /** UNKNOWN is the "Not sure" the add-card form offers. */
+  /** UNKNOWN 就是添加界面上那个 Not sure。 */
+  condition: 'NM' | 'LP' | 'MP' | 'HP' | 'DMG' | 'UNKNOWN';
+
+  quantity: number;
+
+  /** How many copies other players may ask for. Defaults to zero. */
+  /** 别人可以来要几张。默认 0。 */
+  tradeQuantity: number;
+
+  printingConfirmed: boolean;
+
+  /** Cards in a deck never appear in anyone else's search. */
+  /** 组进牌组的卡永远不出现在别人的搜索结果里。 */
+  inDeck: boolean;
+
+  createdAt: string;
+  card: CardPrinting;
+}
