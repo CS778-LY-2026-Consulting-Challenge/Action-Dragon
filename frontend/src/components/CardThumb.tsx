@@ -14,13 +14,18 @@ export function CardThumb({
   url,
   name,
   className,
+  size = 'small',
+  alt = '',
 }: {
   url: string | null | undefined;
   name: string;
   className: string;
+  size?: 'small' | 'normal' | 'large';
+  /** Leave empty when the card name is already shown next to the picture. */
+  alt?: string;
 }) {
   const [failed, setFailed] = useState(false);
-  const src = cardImage(url, 'small');
+  const src = cardImage(url, size);
   if (!src || failed) {
     return (
       <div
@@ -34,7 +39,7 @@ export function CardThumb({
   return (
     <img
       src={src}
-      alt=""
+      alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
       className={`${className} rounded-md bg-[#121318] object-cover`}
