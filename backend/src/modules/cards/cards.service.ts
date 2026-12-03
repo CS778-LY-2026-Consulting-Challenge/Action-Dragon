@@ -14,6 +14,13 @@ export interface CardSearchItem {
   setCode: string;
   collectorNumber: string;
   imageUrl: string | null;
+  setName: string | null;
+  typeLine: string | null;
+  manaCost: string | null;
+  oracleText: string | null;
+  rarity: string | null;
+  finishes: string[];
+  releasedAt: Date | null;
 }
 
 export interface CardSearchPage {
@@ -41,21 +48,33 @@ export class CardsService {
   constructor(private readonly db: PrismaService) {}
 
   /**
-   * Finds printings whose name contains q. Every printing is its own row;
-   * the frontend groups rows by oracleId to show one result per card.
+   * Finds printings by name (q) and/or card (oracleId). Every printing is its
+   * own row; the search screen groups rows by oracleId to show one result per
+   * card, and Card details asks for one oracleId to list its printings.
    */
   async search(query: SearchCardsDto): Promise<CardSearchPage> {
     const limit = query.limit ?? DEFAULT_LIMIT;
 
     const where: Prisma.CardCatalogWhereInput = {
-      name: { contains: query.q, mode: 'insensitive' },
+      ...(query.q ? { name: { contains: query.q, mode: 'insensitive' } } : {}),
+      ...(query.oracleId ? { oracleId: query.oracleId } : {}),
       ...(query.setCode ? { setCode: { equals: query.setCode, mode: 'insensitive' } } : {}),
     };
 
+    // Name search: alphabetical. One card's printings: newest release first,
+    // which is the order Card details shows. id last keeps the cursor stable.
+    const orderBy: Prisma.CardCatalogOrderByWithRelationInput[] = query.oracleId
+      ? [
+          { releasedAt: { sort: 'desc', nulls: 'last' } },
+          { setCode: 'asc' },
+          { collectorNumber: 'asc' },
+          { id: 'asc' },
+        ]
+      : [{ name: 'asc' }, { setCode: 'asc' }, { collectorNumber: 'asc' }, { id: 'asc' }];
+
     const rows = await this.db.cardCatalog.findMany({
       where,
-      // id last, so the order is stable and the cursor always points to one row
-      orderBy: [{ name: 'asc' }, { setCode: 'asc' }, { collectorNumber: 'asc' }, { id: 'asc' }],
+      orderBy,
       take: limit + 1,
       ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
       select: {
@@ -65,6 +84,13 @@ export class CardsService {
         setCode: true,
         collectorNumber: true,
         imageUrl: true,
+        setName: true,
+        typeLine: true,
+        manaCost: true,
+        oracleText: true,
+        rarity: true,
+        finishes: true,
+        releasedAt: true,
       },
     });
 
