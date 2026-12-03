@@ -23,6 +23,18 @@ export function addToWishlist(item: NewWishlistItem) {
   });
 }
 
+/** DELETE /api/wishlist/:id (204; 404 when it is not the user's or already gone). */
+export function removeWishlistItem(id: string) {
+  return request<void>('/wishlist/' + encodeURIComponent(id), { method: 'DELETE' });
+}
+
+/** The same card and printing choice as an existing row, for re-adding it (Undo). */
+export function wishlistInput(item: WishlistItem): NewWishlistItem {
+  return item.cardId
+    ? { cardId: item.cardId, quantity: item.quantity }
+    : { oracleId: item.oracleId, quantity: item.quantity };
+}
+
 /**
  * The wishlist row for this card and printing choice (cardId null = any
  * printing), if there is one. Looks through at most five pages.
