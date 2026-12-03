@@ -11,3 +11,29 @@ export interface ApiResponse<T> {
   data: T;
   message: string;
 }
+
+/** Cursor page used by every list endpoint (see docs/api-contract.md). */
+export interface Page<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/**
+ * One printing from GET /api/cards/search. The display fields after imageUrl
+ * come from the Scryfall import and can be null (or missing on an older API).
+ */
+export interface CardPrinting {
+  id: string;
+  oracleId: string;
+  name: string;
+  setCode: string;
+  collectorNumber: string;
+  imageUrl: string | null;
+  setName?: string | null;
+  typeLine?: string | null;
+  manaCost?: string | null;
+  oracleText?: string | null;
+  rarity?: string | null;
+  finishes?: string[];
+  releasedAt?: string | null;
+}

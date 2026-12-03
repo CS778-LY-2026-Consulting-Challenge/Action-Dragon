@@ -13,5 +13,5 @@ export function ErrorState({ retry }: { retry: () => void }) {
   );
 }
 export function EmptyState({ children }: { children: ReactNode }) {
-  return <p className="text-stone-600">{children}</p>;
+  return <p className="text-muted">{children}</p>;
 }
