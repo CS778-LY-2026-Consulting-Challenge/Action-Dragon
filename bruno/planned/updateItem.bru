@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] updateItem
+  type: http
+  seq: 18
+}
+
+patch {
+  url: {{baseUrl}}/items/{{itemId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "quantity": 2
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

@@ -1,0 +1,23 @@
+meta {
+  name: requestTrade
+  type: http
+  seq: 30
+}
+
+post {
+  url: {{baseUrl}}/trades/requests
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "itemId": "{{itemId}}"
+  }
+}
+
+tests {
+  test("Demo session cannot access a database trade", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}
