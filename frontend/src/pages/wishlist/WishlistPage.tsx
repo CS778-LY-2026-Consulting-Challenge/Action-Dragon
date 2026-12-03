@@ -1,4 +1,351 @@
-import { ModulePage } from '../../components/ModulePage';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { ApiError } from '../../api/client';
+import { addToWishlist, removeWishlistItem, wishlistInput } from '../../api/wishlist';
+import { CardThumb } from '../../components/CardThumb';
+import { Icon, type IconName } from '../../components/Icons';
+import { Toast } from '../../components/Toast';
+import type { WishlistItem } from '../../types/api';
+import { cardLink, printingOf } from './labels';
+import { RemoveDialog } from './RemoveDialog';
+import { sampleWishlist } from './sampleWishlist';
+import { useWishlist } from './useWishlist';
+
+type Notice =
+  { kind: 'removed'; item: WishlistItem; index: number } | { kind: 'error'; text: string };
+
 export function WishlistPage() {
-  return <ModulePage title="Wishlist"></ModulePage>;
+  const wishlist = useWishlist();
+  // Development only: sample rows while demo logins are not database users.
+  const [preview, setPreview] = useState(false);
+  const [previewItems, setPreviewItems] = useState<WishlistItem[]>([]);
+  const [removing, setRemoving] = useState<WishlistItem | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  // Undo must wait for the delete, or the re-add would merge into the old row.
+  const pendingDeletes = useRef(new Map<string, Promise<unknown>>());
+
+  const items = preview ? previewItems : wishlist.items;
+  const setItems = preview ? setPreviewItems : wishlist.setItems;
+  const status = preview ? 'ready' : wishlist.status;
+  const hasMore = !preview && wishlist.hasMore;
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const closeRemove = useCallback(() => setRemoving(null), []);
+
+  function insertAt(item: WishlistItem, index: number) {
+    setItems((list) => [...list.slice(0, index), item, ...list.slice(index)]);
+  }
+
+  function remove(item: WishlistItem) {
+    setRemoving(null);
+    const index = items.findIndex((row) => row.id === item.id);
+    setItems((list) => list.filter((row) => row.id !== item.id));
+    setNotice({ kind: 'removed', item, index });
+    if (preview) return;
+    const request = removeWishlistItem(item.id).catch((error: unknown) => {
+      // 404: already gone (removed in another tab), which is what we wanted.
+      if (error instanceof ApiError && error.status === 404) return;
+      insertAt(item, index);
+      setNotice({ kind: 'error', text: `Couldn’t remove ${item.card.name}. Try again.` });
+      throw error;
+    });
+    pendingDeletes.current.set(item.id, request);
+    void request.catch(() => undefined).finally(() => pendingDeletes.current.delete(item.id));
+  }
+
+  async function undo(item: WishlistItem, index: number) {
+    setNotice(null);
+    if (preview) {
+      insertAt(item, index);
+      return;
+    }
+    try {
+      await pendingDeletes.current.get(item.id);
+    } catch {
+      return; // The delete failed, so the row is already back.
+    }
+    try {
+      insertAt(await addToWishlist(wishlistInput(item)), index);
+    } catch {
+      setNotice({
+        kind: 'error',
+        text: `Couldn’t put ${item.card.name} back. Add it again from its card page.`,
+      });
+    }
+  }
+
+  function startPreview() {
+    setPreviewItems(sampleWishlist());
+    setPreview(true);
+  }
+
+  const countText =
+    status === 'ready'
+      ? `${items.length}${hasMore ? '+' : ''} ${items.length === 1 && !hasMore ? 'card' : 'cards'}`
+      : status === 'loading'
+        ? 'Loading…'
+        : null;
+
+  return (
+    <section className="max-w-[1080px]">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1 className="!mb-1">Wishlist</h1>
+          {countText && (
+            <p role="status" className="text-muted">
+              {countText}
+            </p>
+          )}
+        </div>
+        {status === 'ready' && (
+          <Link to="/import" className="button button-secondary">
+            <Icon name="clipboard" className="h-4 w-4" />
+            Import decklist
+          </Link>
+        )}
+      </div>
+
+      {preview && (
+        <div className="mt-5 flex flex-wrap items-center gap-3 rounded-2xl border border-dashed border-[rgba(174,159,255,.35)] bg-[rgba(139,120,255,.08)] px-4 py-3 text-sm">
+          <Icon name="info" className="h-4 w-4 shrink-0 text-violet-bright" />
+          <span className="flex-1 text-muted">
+            Sample wishlist for development. Changes here are not saved.
+          </span>
+          <button
+            type="button"
+            onClick={() => setPreview(false)}
+            className="font-semibold text-violet-bright hover:underline"
+          >
+            Exit preview
+          </button>
+        </div>
+      )}
+
+      {status === 'loading' && <LoadingList />}
+
+      {status === 'error' && (
+        <Message
+          icon="alert"
+          tone="error"
+          title="Couldn’t load your wishlist"
+          body="Something went wrong on our side. Your saved cards are safe."
+        >
+          <button type="button" onClick={wishlist.retry} className="button button-secondary">
+            <Icon name="refresh" className="h-4 w-4" />
+            Try again
+          </button>
+        </Message>
+      )}
+
+      {status === 'signedOut' && (
+        <Message
+          icon="heart"
+          title="Sign in to see your wishlist"
+          body="Your wishlist is saved to your account, so you can pick it up on any device."
+        >
+          <Link to="/login" className="button button-primary">
+            Sign in
+          </Link>
+          {import.meta.env.DEV && (
+            <button type="button" onClick={startPreview} className="button button-secondary">
+              Preview with sample cards
+            </button>
+          )}
+        </Message>
+      )}
+
+      {status === 'ready' && items.length === 0 && (
+        <Message
+          icon="heart"
+          title="Your wishlist is empty"
+          body="Search for a card and tap Add to wishlist, or import a decklist."
+        >
+          <Link to="/search" className="button button-primary">
+            <Icon name="search" className="h-4 w-4" />
+            Search cards
+          </Link>
+          <Link to="/import" className="button text-violet-bright">
+            <Icon name="clipboard" className="h-4 w-4" />
+            Import a decklist
+          </Link>
+        </Message>
+      )}
+
+      {status === 'ready' && items.length > 0 && (
+        <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+          <FindNearby className="lg:sticky lg:top-24 lg:order-2" />
+          <section aria-labelledby="your-cards" className="min-w-0 lg:order-1">
+            <h2 id="your-cards" className="font-display text-lg font-bold">
+              Your cards{' '}
+              <span className="ml-1 font-mono text-sm font-medium text-subtle">
+                {items.length}
+                {hasMore ? '+' : ''}
+              </span>
+            </h2>
+            <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+              {items.map((item) => (
+                <li key={item.id}>
+                  <WishlistRow item={item} onRemove={() => setRemoving(item)} />
+                </li>
+              ))}
+            </ul>
+            {hasMore && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  onClick={wishlist.loadMore}
+                  disabled={wishlist.loadingMore}
+                  className="button button-secondary"
+                >
+                  {wishlist.loadingMore && <Icon name="spinner" className="h-4 w-4 animate-spin" />}
+                  {wishlist.loadingMore ? 'Loading…' : 'Load more cards'}
+                </button>
+                {wishlist.loadMoreFailed && (
+                  <p role="alert" className="mt-2 text-sm text-danger">
+                    Couldn’t load more cards. Try again.
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
+        </div>
+      )}
+
+      <RemoveDialog item={removing} onConfirm={remove} onClose={closeRemove} />
+
+      {notice?.kind === 'removed' && (
+        <Toast
+          key={notice.item.id}
+          tone="info"
+          duration={6000}
+          title="Removed from wishlist"
+          detail={`${notice.item.card.name} · ${printingOf(notice.item) ?? 'Any printing'} · Want ${notice.item.quantity}`}
+          action={
+            <button
+              type="button"
+              onClick={() => void undo(notice.item, notice.index)}
+              className="text-sm font-semibold text-violet-bright hover:underline"
+            >
+              Undo
+            </button>
+          }
+          onClose={closeNotice}
+        />
+      )}
+      {notice?.kind === 'error' && (
+        <Toast tone="error" duration={6000} title={notice.text} onClose={closeNotice} />
+      )}
+    </section>
+  );
+}
+
+function WishlistRow({ item, onRemove }: { item: WishlistItem; onRemove: () => void }) {
+  const printing = printingOf(item);
+  return (
+    <article className="relative flex h-full gap-3 rounded-[17px] border border-line bg-[linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.018))] p-3 shadow-[inset_0_1px_rgba(255,255,255,.09),0_10px_26px_rgba(0,0,0,.13)] transition hover:border-[rgba(169,155,255,.35)]">
+      <CardThumb
+        key={item.card.imageUrl}
+        url={item.card.imageUrl}
+        name={item.card.name}
+        className="h-[84px] w-[60px] shrink-0"
+      />
+      <div className="min-w-0 flex-1 pr-10">
+        <h3 className="truncate font-display text-lg font-bold">
+          {/* The whole card opens Card details; the remove button sits above the link. */}
+          <Link to={cardLink(item)} className="after:absolute after:inset-0 after:rounded-[17px]">
+            {item.card.name}
+          </Link>
+        </h3>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm">
+          <span
+            className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-xs ${printing ? 'border-[rgba(143,124,255,.26)] bg-[rgba(139,120,255,.13)] text-[#c6bdff]' : 'border-[rgba(90,174,255,.28)] bg-[rgba(90,174,255,.12)] text-[#9fd0ff]'}`}
+          >
+            <Icon name={printing ? 'target' : 'layers'} className="h-3 w-3" />
+            {printing ? 'Specific printing' : 'Any printing'}
+          </span>
+          <span className="text-ink">Want {item.quantity}</span>
+        </p>
+        {printing && <p className="mt-1 font-mono text-xs text-muted">{printing}</p>}
+      </div>
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${item.card.name} from wishlist`}
+        className="absolute right-2 top-2 z-10 flex h-11 w-11 items-center justify-center rounded-xl text-subtle hover:bg-white/10 hover:text-[#ffb3bb]"
+      >
+        <Icon name="trash" className="h-5 w-5" />
+      </button>
+    </article>
+  );
+}
+
+function FindNearby({ className }: { className: string }) {
+  return (
+    <aside aria-labelledby="find-nearby" className={`glass-panel rounded-[22px] p-5 ${className}`}>
+      <div className="flex items-center gap-3">
+        <span className="flex h-10 w-10 items-center justify-center rounded-full bg-[rgba(139,120,255,.16)] text-violet-bright">
+          <Icon name="mapPin" className="h-5 w-5" />
+        </span>
+        <div>
+          <h2 id="find-nearby" className="font-semibold">
+            Find traders near you
+          </h2>
+          <p className="text-sm text-muted">See who nearby has the cards you want.</p>
+        </div>
+      </div>
+      <Link to="/nearby?source=wishlist" className="button button-primary mt-4 w-full">
+        <Icon name="mapPin" className="h-4 w-4" />
+        Find nearby
+      </Link>
+      <p className="mt-3 text-xs text-subtle">
+        Opens Nearby Matching with your wishlist as context.
+      </p>
+    </aside>
+  );
+}
+
+function LoadingList() {
+  return (
+    <ul aria-busy="true" aria-label="Loading wishlist" className="mt-6 grid gap-3 md:grid-cols-2">
+      {[0, 1, 2, 3].map((i) => (
+        <li key={i} className="glass-panel flex gap-3 rounded-[17px] p-3">
+          <div className="skeleton h-[84px] w-[60px] rounded-md" />
+          <div className="flex-1 space-y-2 py-1">
+            <div className="skeleton h-4 w-1/2 rounded" />
+            <div className="skeleton h-3 w-1/3 rounded" />
+            <div className="skeleton h-3 w-1/4 rounded" />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Message({
+  icon,
+  tone = 'neutral',
+  title,
+  body,
+  children,
+}: {
+  icon: IconName;
+  tone?: 'neutral' | 'error';
+  title: string;
+  body: string;
+  children: ReactNode;
+}) {
+  return (
+    <div
+      role={tone === 'error' ? 'alert' : undefined}
+      className="mt-8 flex min-h-[330px] max-w-[640px] flex-col items-center justify-center rounded-[18px] border border-dashed border-line-strong px-6 text-center"
+    >
+      <span
+        className={`flex h-[52px] w-[52px] items-center justify-center rounded-full ${tone === 'error' ? 'bg-[rgba(255,112,91,.1)] text-[#ff9a83]' : 'bg-[rgba(139,120,255,.12)] text-[#a89aff]'}`}
+      >
+        <Icon name={icon} className="h-6 w-6" />
+      </span>
+      <h2 className="mt-4 font-display text-xl font-bold">{title}</h2>
+      <p className="mt-2 max-w-sm text-muted">{body}</p>
+      <div className="mt-5 flex flex-wrap justify-center gap-2">{children}</div>
+    </div>
+  );
 }
