@@ -7,21 +7,90 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
+import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const publicUser = { id: true, displayName: true, avatarUrl: true } as const;
+const tradeSelect = {
+  id: true,
+  requester: { select: publicUser },
+  owner: { select: publicUser },
+  itemId: true,
+  item: { select: { card: { select: { name: true } } } },
+  quantity: true,
+  status: true,
+  venue: { select: { id: true, name: true } },
+  createdAt: true,
+  respondedAt: true,
+  completedAt: true,
+} satisfies Prisma.TradeRequestSelect;
+
+type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
+
+function tradeView({ item, ...trade }: TradeRow) {
+  return { ...trade, cardName: item.card.name };
+}
+
+function requireAccountId(userId: string) {
+  if (!uuid.test(userId)) throw new UnauthorizedException('A database account is required');
+}
+
+function olderThan(cursor: string): Prisma.TradeRequestWhereInput {
+  const [timestamp, id, ...extra] = Buffer.from(cursor, 'base64url').toString('utf8').split('/');
+  const createdAt = new Date(timestamp);
+  if (
+    extra.length ||
+    !uuid.test(id ?? '') ||
+    !Number.isFinite(createdAt.getTime()) ||
+    createdAt.toISOString() !== timestamp
+  ) {
+    throw new BadRequestException('Invalid cursor');
+  }
+  return { OR: [{ createdAt: { lt: createdAt } }, { createdAt, id: { lt: id } }] };
+}
 
 @Injectable()
 export class TradesService {
   constructor(private readonly db: PrismaService) {}
 
-  async create(userId: string, itemId: string) {
-    if (!uuid.test(userId)) throw new UnauthorizedException('A database account is required');
+  private async databaseUser(db: Prisma.TransactionClient, userId: string) {
+    const user = await db.user.findUnique({ where: { id: userId }, select: { id: true } });
+    if (!user) throw new UnauthorizedException('Account not found');
+    return user;
+  }
 
+  async list(userId: string, query: ListTradeRequestsDto) {
+    requireAccountId(userId);
+    const { id } = await this.databaseUser(this.db, userId);
+    let participant: Prisma.TradeRequestWhereInput = { OR: [{ ownerId: id }, { requesterId: id }] };
+    if (query.direction === 'incoming') participant = { ownerId: id };
+    if (query.direction === 'outgoing') participant = { requesterId: id };
+
+    const limit = query.limit ?? 50;
+    const rows = await this.db.tradeRequest.findMany({
+      where: {
+        ...participant,
+        status: query.status,
+        AND: query.cursor ? olderThan(query.cursor) : undefined,
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: limit + 1,
+      select: tradeSelect,
+    });
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
+    const nextCursor =
+      rows.length > limit
+        ? Buffer.from(last.createdAt.toISOString() + '/' + last.id).toString('base64url')
+        : null;
+    return { items: page.map(tradeView), nextCursor };
+  }
+
+  async create(userId: string, itemId: string) {
+    requireAccountId(userId);
     try {
       return await this.db.$transaction(async (tx) => {
-        const requester = await tx.user.findUnique({ where: { id: userId }, select: { id: true } });
-        if (!requester) throw new UnauthorizedException('Account not found');
+        const requester = await this.databaseUser(tx, userId);
 
         // Keep inventory and archive edits from changing eligibility before the insert.
         const [item] = await tx.$queryRaw<{ ownerId: string; tradeQuantity: number }[]>`
@@ -39,23 +108,11 @@ export class TradesService {
         if (committed >= item.tradeQuantity)
           throw new ConflictException('No copies available to trade');
 
-        const { item: target, ...trade } = await tx.tradeRequest.create({
+        const trade = await tx.tradeRequest.create({
           data: { requesterId: requester.id, ownerId: item.ownerId, itemId },
-          select: {
-            id: true,
-            requester: { select: publicUser },
-            owner: { select: publicUser },
-            itemId: true,
-            item: { select: { card: { select: { name: true } } } },
-            quantity: true,
-            status: true,
-            venue: { select: { id: true, name: true } },
-            createdAt: true,
-            respondedAt: true,
-            completedAt: true,
-          },
+          select: tradeSelect,
         });
-        return { ...trade, cardName: target.card.name };
+        return tradeView(trade);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {

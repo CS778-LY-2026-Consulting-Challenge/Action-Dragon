@@ -46,6 +46,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 ## 交易、位置与首页
 
+`GET /api/trades/requests` 已实现。登录用户可传 `direction=incoming`（本人是持卡人）或 `direction=outgoing`（本人是请求人）；省略时列出本人参与的全部请求。可叠加 `status` 筛选，按 `createdAt`、`id` 倒序排列。默认每页 50 条，`limit` 范围为 1–100。返回 `data.items` 和 `data.nextCursor`；使用相同筛选条件并传入上一页的 `nextCursor` 作为 `cursor` 即可继续，末页游标为 `null`。
+
 `POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体只接受 `{itemId}`。成功返回 201，交易初始为 `PENDING`，数量为 1，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求每笔占用一张。演示登录仍待接入真实用户，HTTP 集成测试可在已配置本地数据库的 `backend/` 目录运行 `npm run test:trades`。
 
 候选状态机由 Huanyu 确认。持卡人可将 PENDING 设为 ACCEPTED 或 DECLINED，请求人可取消 PENDING；ACCEPTED 可由有权的参与方完成或取消，终态只读。接受和库存调整在同一事务锁定目标 item，重新检查归档情况和剩余名额。仅双方能选择有效公共地点。完成的库存结算和双方确认规则待定。
