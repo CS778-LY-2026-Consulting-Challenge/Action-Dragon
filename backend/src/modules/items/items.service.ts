@@ -6,7 +6,7 @@ import { CreateItemDto, MAX_COPIES } from './dto/create-item.dto';
 //TODO (auth): login returns userId "user-a", not a UUID, so it cannot match
 const DEMO_USERS_ID = 'ad000001-0000-4000-8000-000000000010';
 
-// Name given to the collection created for a played who has none yet.
+// Name given to the collection created for a player who has none yet.
 const DEFAULT_COLLECTION_NAME = 'My collection';
 @Injectable()
 export class ItemsService {
@@ -36,7 +36,7 @@ export class ItemsService {
     // violation reaches the user as a 500. Answer with a 400 that says why.
     if (tradeQuantity > quantity) {
       throw new BadRequestException(
-        'You cannot offer ${tradequantity} copies of a card you own ${quantity} of',
+        `You cannot offer ${tradeQuantity} copies of a card you own ${quantity} of`,
       );
     }
 
@@ -80,7 +80,7 @@ export class ItemsService {
         const total = existing.quantity + quantity;
         if (total > MAX_COPIES) {
           throw new BadRequestException(
-            'You can hold at most ${MAX_COPIES} copise; this printing is already at ${exiting.quantity}',
+            `You can hold at most ${MAX_COPIES} copies; this printing is already at ${existing.quantity}`,
           );
         }
 
