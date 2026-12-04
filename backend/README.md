@@ -165,10 +165,10 @@ src/
 
 ## Database and identity
 
-- **Identity.** PostgreSQL and Prisma now support the nine core tables. `auth.service.ts` still holds two demo accounts in memory. Both
-  lookups are marked `TODO (database)`. Hardian must review password/identity verification and the UUID used as JWT subject. Using the existing cookie architecture does not
-  change the controller, the cookie or the guard.
-- **Google login.** Email-only for now, which is all the demo needs.
+- **Identity.** Accounts are rows in `users`. Email accounts store a scrypt password hash; Google accounts store the
+  Google account ID in `google_sub`. The JWT subject is the user's UUID, so the controller, the cookie and the guard did not change.
+- **Google login.** While the Google project is in Testing, only Google accounts on its test-user list can sign in
+  (up to 100). Ask Pony to add yours.
 
 ## Import a Scryfall catalog
 
