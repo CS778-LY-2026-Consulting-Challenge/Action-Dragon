@@ -16,6 +16,17 @@ const tables = {
     'location_opt_in',
     'created_at',
     'updated_at',
+    'google_sub',
+    'email_verified_at',
+  ],
+  email_verifications: [
+    'id',
+    'email',
+    'code_hash',
+    'attempts',
+    'expires_at',
+    'consumed_at',
+    'created_at',
   ],
   venues: ['id', 'area_id', 'name', 'address', 'is_active', 'created_at', 'updated_at'],
   card_catalog: [
@@ -92,7 +103,7 @@ async function inventory(db: PrismaClient) {
     { kind: string; count: number }[]
   >`SELECT c.contype::text AS kind,count(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid WHERE t.relnamespace='public'::regnamespace AND t.relname=ANY(${Object.keys(tables)}::text[]) GROUP BY 1 ORDER BY 1`;
   assert.equal(constraints.find((c) => c.kind === 'f')?.count, 13);
-  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 9);
+  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 10);
   assert.equal(constraints.find((c) => c.kind === 'c')?.count, 10);
   const partial = await db.$queryRaw<
     { name: string }[]
