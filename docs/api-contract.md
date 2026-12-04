@@ -1,53 +1,53 @@
 # HTTP API 合同
 
-根路径为 `/api`。集成基准为 `831eac7431aadbd5010a8cca69688beeaff430b7`。基准注册了 10 个 HTTP 路由，本地集成增加 3 个。表中的成功响应描述 data 内容，传输时统一包装为 `{data,message}`。
+根路径为 `/api`。集成基准为 `839dc4da6dd5833b5b442824adceb8ed18774bd6`。合同列出 32 项，14 项已有控制器（含 3 项演示认证），18 项尚未注册。表中的成功响应描述 data 内容，传输时统一包装为 `{data,message}`。
 
 ## 通用规则
 
 - 请求及响应为 JSON，字段用 camelCase，标识为 UUID，时间为 UTC ISO 8601。价格以十进制字符串传输。
 - 浏览器请求使用 `credentials: "include"`。服务端从 HttpOnly Cookie `actiondragon.access_token` 验证 JWT。私有路由必须标注 `@Auth()`，身份由 `@CurrentUser()` 取得，`@Public()` 用于公开例外。
-- 列表默认 `limit=50`、最大 100，分页返回 `{items,nextCursor}`，末页游标为 null。业务列表使用不透明 cursor；消息历史用 before。DTO 拒绝未知属性和越界数量。
+- 支持游标的列表默认 `limit=50`、最大 100，分页返回 `{items,nextCursor}`，末页游标为 null。业务列表使用不透明 cursor；消息历史用 before。DTO 拒绝未知属性和越界数量。
 - 读取/更新成功 200，创建 201，删除/归档 204。400 参数错误，401 未认证，404 资源不存在或无权知道其存在，403 已知资源操作无权，409 重复或状态/库存冲突。统一错误体 `{statusCode,message}`，message 可为字符串或校验信息数组。健康检查数据库不可用返回 503。
 - 仅自己的资料可包含登录邮箱，所有响应禁止输出 passwordHash。公开用户引用只含 id、displayName 和可选 avatarUrl。
 
 ## 接口清单
 
-以下路径以 `/api` 为前缀。已实现与演示表示基准中有对应 Controller，本地实现表示本次新增；Planned/Pending 路由尚未注册。¹ 需要数据库用户 UUID。示例及测试覆盖见[集成报告](personal-api-verification.md)。
+以下路径以 `/api` 为前缀。已实现和演示表示对应 Controller 已注册；Planned/Pending 路由尚未注册。¹ 需要数据库用户 UUID。示例及测试覆盖见[集成报告](integration-report.md)。
 
-| 负责人         | 方法及路径                           | 权限     | 实际状态          | 请求                                                                                              | 成功响应 data                                                 |
-| -------------- | ------------------------------------ | -------- | ----------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
-| 公共           | `GET /health`                        | 公开     | 已实现            | 无                                                                                                | 200 {status:"ok",database:"connected"}，连库 SELECT 1         |
-| Hardian        | `POST /auth/login`                   | 公开     | 演示              | {email}                                                                                           | 200 Session，写 HttpOnly Cookie                               |
-| Hardian        | `GET /auth/me`                       | 会话     | 演示              | 无                                                                                                | 200 Session                                                   |
-| Hardian        | `POST /auth/logout`                  | 公开     | 演示              | 无                                                                                                | 200 {ok:true}，清 Cookie                                      |
-| Hardian        | `GET /me`                            | 本人     | Planned           | 无                                                                                                | 200 Profile                                                   |
-| Hardian        | `PATCH /me`                          | 本人     | Planned           | displayName?, avatarUrl?, areaId?, locationOptIn?                                                 | 200 Profile；启用定位须已选择区域                             |
-| Pony           | `GET /cards/search`                  | 公开     | 已实现            | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项                                          | 200 Page<CardPrinting>，卡名与版本分组查询共用                |
-| Nora           | `GET /collections`                   | 本人     | Planned           | cursor?, limit?                                                                                   | 200 Page<Collection>，活动收藏夹                              |
-| Nora           | `POST /collections`                  | 本人     | Planned           | name, description?                                                                                | 201 Collection                                                |
-| Nora           | `GET /collections/:id`               | 本人     | Planned · V2 草案 | 本地收藏夹 ID                                                                                     | 200 Collection                                                |
-| Nora           | `PATCH /collections/:id`             | 本人     | Planned           | name?, description?                                                                               | 200 Collection                                                |
-| Nora           | `DELETE /collections/:id`            | 本人     | Planned           | 无                                                                                                | 204 归档；活跃请求冲突规则 Pending                            |
-| Nora           | `GET /items`                         | 本人     | 已实现            | collectionId?, cursor?, limit?                                                                    | 200 Page<Item>，活动收藏夹内未归档批次                        |
-| Nora           | `GET /items/:id`                     | 本人     | Planned           | 批次 ID                                                                                           | 200 Item                                                      |
-| Nora           | `POST /items`                        | 本人     | Planned           | collectionId?, cardId, quantity；可选工艺、语言、品相、交换数量、印次已确认、组牌中、购入价与币种 | 201 Item                                                      |
-| Nora           | `PATCH /items/:id`                   | 本人     | Planned           | 可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种                                        | 200 Item；库存承诺的处置 Pending                              |
-| Nora           | `DELETE /items/:id`                  | 本人     | Planned           | 无                                                                                                | 204 归档                                                      |
-| Pony           | `GET /wishlist`                      | 本人     | 已实现¹           | cursor?, limit?                                                                                   | 200 Page<WishlistItem>                                        |
-| Pony           | `POST /wishlist`                     | 本人     | 已实现¹           | oracleId 或 cardId 二选一，quantity?                                                              | 201 新建或 200 累加；WishlistItem                             |
-| Pony           | `DELETE /wishlist/:id`               | 本人     | 已实现¹           | 条目 ID                                                                                           | 204                                                           |
-| Pony           | `POST /import/decklist/preview`      | 本人     | Planned · V2 草案 | {text}                                                                                            | 200 {lines}，解析结果及原因，预览只读                         |
-| Pony           | `POST /import/decklist`              | 本人     | Planned           | {text}                                                                                            | 200 {addedCount,skipped:[{line,reason}]}，目标为本人 Wishlist |
-| Hardian        | `GET /areas`                         | 公开     | Planned           | city?, cursor?, limit?                                                                            | 200 Page<Area>                                                |
-| Huanyu         | `GET /venues`                        | 公开     | Planned           | areaId?, cursor?, limit?                                                                          | 200 Page<Venue>，仅启用地点                                   |
-| Hardian / Nora | `GET /trades/matches`                | 本人     | Planned           | wishlistItemId?, radiusKm?, cursor?, limit?                                                       | 200 Page<Match>，区域授权和可交换库存                         |
-| Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹           | direction? (incoming/outgoing), status?, cursor?, limit?                                          | 200 Page<Trade>                                               |
-| Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹           | {itemId}                                                                                          | 201 Trade，状态 PENDING、quantity=1、venue=null               |
-| Huanyu         | `GET /trades/requests/:id`           | 交易双方 | Planned           | 交易 ID                                                                                           | 200 Trade                                                     |
-| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | Pending           | status?, venueId?                                                                                 | 200 Trade；状态机、库存结算与操作角色待确认                   |
-| Haixiang       | `GET /dashboard/summary`             | 本人     | 本地实现¹         | 无                                                                                                | 200 Dashboard，按本人两种参与角色统计活跃交易                 |
-| Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方 | 本地实现¹         | before?, limit?                                                                                   | 200 Page<Message>，页内正序                                   |
-| Haixiang       | `POST /trades/requests/:id/messages` | 交易双方 | 本地实现¹         | 仅 {content}                                                                                      | 201 Message；仅 ACCEPTED 可发送为候选规则                     |
+| 负责人         | 方法及路径                           | 权限                       | 实际状态               | 请求                                                                                              | 成功响应 data                                                 |
+| -------------- | ------------------------------------ | -------------------------- | ---------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------- |
+| 公共           | `GET /health`                        | 公开                       | 已实现                 | 无                                                                                                | 200 {status:"ok",database:"connected"}，连库 SELECT 1         |
+| Hardian        | `POST /auth/login`                   | 公开                       | 演示                   | {email}                                                                                           | 200 Session，写 HttpOnly Cookie                               |
+| Hardian        | `GET /auth/me`                       | 会话                       | 演示                   | 无                                                                                                | 200 Session                                                   |
+| Hardian        | `POST /auth/logout`                  | 公开                       | 演示                   | 无                                                                                                | 200 {ok:true}，清 Cookie                                      |
+| Hardian        | `GET /me`                            | 本人                       | Planned                | 无                                                                                                | 200 Profile                                                   |
+| Hardian        | `PATCH /me`                          | 本人                       | Planned                | displayName?, avatarUrl?, areaId?, locationOptIn?                                                 | 200 Profile；启用定位须已选择区域                             |
+| Pony           | `GET /cards/search`                  | 公开                       | 已实现                 | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项                                          | 200 Page<CardPrinting>，卡名与版本分组查询共用                |
+| Nora           | `GET /collections`                   | 本人                       | Planned                | cursor?, limit?                                                                                   | 200 Page<Collection>，活动收藏夹                              |
+| Nora           | `POST /collections`                  | 本人                       | Planned                | name, description?                                                                                | 201 Collection                                                |
+| Nora           | `GET /collections/:id`               | 本人                       | Planned · V2 草案      | 本地收藏夹 ID                                                                                     | 200 Collection                                                |
+| Nora           | `PATCH /collections/:id`             | 本人                       | Planned                | name?, description?                                                                               | 200 Collection                                                |
+| Nora           | `DELETE /collections/:id`            | 本人                       | Planned                | 无                                                                                                | 204 归档；活跃请求冲突规则 Pending                            |
+| Nora           | `GET /items`                         | 已登录；当前固定样例持卡人 | 已实现，用户隔离待修复 | 无已实现查询参数                                                                                  | 200 {items: ItemWithCard[], nextCursor: null}                 |
+| Nora           | `GET /items/:id`                     | 本人                       | Planned                | 批次 ID                                                                                           | 200 Item                                                      |
+| Nora           | `POST /items`                        | 本人                       | Planned                | collectionId?, cardId, quantity；可选工艺、语言、品相、交换数量、印次已确认、组牌中、购入价与币种 | 201 Item                                                      |
+| Nora           | `PATCH /items/:id`                   | 本人                       | Planned                | 可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种                                        | 200 Item；库存承诺的处置 Pending                              |
+| Nora           | `DELETE /items/:id`                  | 本人                       | Planned                | 无                                                                                                | 204 归档                                                      |
+| Pony           | `GET /wishlist`                      | 本人                       | 已实现¹                | cursor?, limit?                                                                                   | 200 Page<WishlistItem>                                        |
+| Pony           | `POST /wishlist`                     | 本人                       | 已实现¹                | oracleId 或 cardId 二选一，quantity?                                                              | 201 新建或 200 累加；WishlistItem                             |
+| Pony           | `DELETE /wishlist/:id`               | 本人                       | 已实现¹                | 条目 ID                                                                                           | 204                                                           |
+| Pony           | `POST /import/decklist/preview`      | 本人                       | Planned · V2 草案      | {text}                                                                                            | 200 {lines}，解析结果及原因，预览只读                         |
+| Pony           | `POST /import/decklist`              | 本人                       | Planned                | {text}                                                                                            | 200 {addedCount,skipped:[{line,reason}]}，目标为本人 Wishlist |
+| Hardian        | `GET /areas`                         | 公开                       | Planned                | city?, cursor?, limit?                                                                            | 200 Page<Area>                                                |
+| Huanyu         | `GET /venues`                        | 公开                       | Planned                | areaId?, cursor?, limit?                                                                          | 200 Page<Venue>，仅启用地点                                   |
+| Hardian / Nora | `GET /trades/matches`                | 本人                       | Planned                | wishlistItemId?, radiusKm?, cursor?, limit?                                                       | 200 Page<Match>，区域授权和可交换库存                         |
+| Huanyu         | `GET /trades/requests`               | 交易双方                   | 已实现¹                | direction? (incoming/outgoing), status?, cursor?, limit?                                          | 200 Page<Trade>                                               |
+| Huanyu         | `POST /trades/requests`              | 本人                       | 已实现¹                | {itemId}                                                                                          | 201 Trade，状态 PENDING、quantity=1、venue=null               |
+| Huanyu         | `GET /trades/requests/:id`           | 交易双方                   | Planned                | 交易 ID                                                                                           | 200 Trade                                                     |
+| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方                   | Pending                | status?, venueId?                                                                                 | 200 Trade；状态机、库存结算与操作角色待确认                   |
+| Haixiang       | `GET /dashboard/summary`             | 本人                       | 已实现¹                | 无                                                                                                | 200 Dashboard，按本人两种参与角色统计活跃交易                 |
+| Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方                   | 已实现¹                | before?, limit?                                                                                   | 200 Page<Message>，页内正序                                   |
+| Haixiang       | `POST /trades/requests/:id/messages` | 交易双方                   | 已实现¹                | 仅 {content}                                                                                      | 201 Message；仅 ACCEPTED 可发送为候选规则                     |
 
 ## 卡牌搜索与心愿单
 
@@ -56,6 +56,10 @@
 setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall 导入，缺失时为 null，finishes 缺失时为 []。releasedAt 是日期，传输为 UTC 零点的 ISO 时间。开发种子的 504 张卡只有基础字段，完整字段需导入 Scryfall 数据，例如 `catalog-20.ndjson` 样例。价格字段暂不返回。
 
 心愿单的三个接口都需要登录会话对应数据库用户；演示登录的 user-a / user-b 返回 401，演示会话无法用于数据库业务验收。POST 不能同时传 oracleId 和 cardId，卡牌不存在返回 404。同一用户对同一张卡的同一版本选择（任意版或同一 cardId）只保留一行：再次添加时数量累加并返回 200，累加后超过 99 返回 409。返回的 card 含 name、imageUrl、setCode、collectorNumber；任意版的 setCode 和 collectorNumber 为 null，图片取该卡的一张代表印刷。删除他人或不存在的条目统一返回 404。
+
+## 收藏列表
+
+`GET /api/items` 返回未归档收藏夹中的未归档批次，按 createdAt 倒序，含关联 card 以及 printingConfirmed、inDeck。Collection 使用 getItems() 解包 data 后读取 items。当前一次返回全部，nextCursor 固定为 null；collectionId、cursor 和 limit 尚未实现。控制器要求会话，但查询使用固定种子用户，**真实用户隔离尚未实现**。Dashboard 则使用实际会话 UUID，独立统计本人未归档库存；两个页面只在持卡人确实相同时可直接比对。收藏夹 CRUD 和批次写接口仍为规划项。
 
 ## 交易、位置与首页
 
@@ -96,6 +100,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                        |
 
 ## Integration Issues
+
+- Trades 页面已消费 direction=incoming/outgoing 和 cursor；Chats 使用同一路径读取双方参与的交易，再按交易读取消息。交易详情读取和状态变更路由仍待实现。Home 在双方参与的 PENDING、ACCEPTED 请求上计数。
 
 - Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
 - Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。

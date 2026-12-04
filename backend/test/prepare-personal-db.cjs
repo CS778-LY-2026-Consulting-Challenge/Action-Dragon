@@ -2,7 +2,8 @@
 const { Client } = require('pg');
 const { PrismaClient } = require('@prisma/client');
 const { randomBytes, createHash } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
+const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 require('dotenv').config();
@@ -38,7 +39,15 @@ async function prepare() {
   try {
     const applied =
       await db.$queryRaw`SELECT migration_name,checksum FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`;
-    if (applied.length !== 2) throw Error('Unexpected V2 migration history');
+    const expected = readdirSync(path.join('prisma', 'migrations'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(
+      applied.map((row) => row.migration_name),
+      expected,
+      'Migration history differs from checkout',
+    );
     for (const { migration_name, checksum } of applied) {
       const raw = readFileSync(
         path.join('prisma', 'migrations', migration_name, 'migration.sql'),
@@ -132,6 +141,20 @@ async function prepare() {
   }
   const test = spawnSync(process.execPath, ['test/mvp-http.cjs'], { env, stdio: 'inherit' });
   if (test.status !== 0) throw Error('HTTP verification failed');
+  const suites = spawnSync(
+    process.execPath,
+    [
+      require.resolve('jest/bin/jest'),
+      '--roots',
+      '../test',
+      '--runTestsByPath',
+      'test/cards.http.spec.ts',
+      'test/trades.http.spec.ts',
+      '--runInBand',
+    ],
+    { env, stdio: 'inherit' },
+  );
+  if (suites.status !== 0) throw Error('Cards/Trades HTTP suites failed');
 }
 prepare().catch((e) => {
   console.error(e.message);

@@ -225,6 +225,73 @@ async function run() {
       outgoing.items.map((row) => row.id),
       [created.id],
     );
+    // Trade 60 was cancelled under a row lock above. The new C → B request is still pending.
+    for (const [cookie, expected] of [
+      [A, 1],
+      [B, 2],
+      [C, 1],
+    ]) {
+      const dashboard = await check(dash, 200, { cookie });
+      const listed = await check('/trades/requests', 200, { cookie });
+      assert.equal(listed.nextCursor, null);
+      const open = listed.items.filter((trade) => ['PENDING', 'ACCEPTED'].includes(trade.status));
+      assert.equal(open.length, expected);
+      assert.equal(dashboard.openRequests, open.length);
+    }
+    const stock = await db.item.findUniqueOrThrow({ where: { id: created.itemId } });
+    assert.deepEqual([stock.quantity, stock.tradeQuantity], [3, 1]);
+
+    // A new conversation starts empty even when the owner already has other conversations.
+    const newRoom = '/trades/requests/' + created.id + '/messages';
+    assert.deepEqual(await check(newRoom, 200, { cookie: C }), { items: [], nextCursor: null });
+    await check(newRoom, 409, { cookie: B, method: 'POST', body: { content: 'pending' } });
+    assert.equal(await db.message.count({ where: { tradeRequestId: created.id } }), 0);
+    const closedHistory = await check(route(60), 200, { cookie: A });
+    for (const row of [sent, reply])
+      assert.ok(
+        closedHistory.items.some(
+          (saved) =>
+            saved.id === row.id && saved.senderId === row.senderId && saved.content === row.content,
+        ),
+      );
+
+    // No item-create route yet: inject a stock change only into this run's fixture DB.
+    const addition = await db.item.create({
+      data: {
+        collectionId: id(30),
+        cardId: id(20),
+        quantity: 4,
+        tradeQuantity: 1,
+        printingConfirmed: true,
+        inDeck: false,
+      },
+    });
+    const inventory = await check('/items', 200, { cookie: A });
+    assert.equal(inventory.nextCursor, null);
+    const added = inventory.items.find((row) => row.id === addition.id);
+    assert.ok(added);
+    assert.deepEqual([added.printingConfirmed, added.inDeck], [true, false]);
+    const updated = await check(dash, 200, { cookie: A });
+    assert.equal(updated.totalCards, me.totalCards + 4);
+    assert.equal(
+      updated.totalCards,
+      inventory.items.reduce((sum, row) => sum + row.quantity, 0),
+    );
+    assert.deepEqual(
+      [updated.recentItems[0].id, updated.recentItems[0].quantity, updated.recentItems[0].cardName],
+      [addition.id, added.quantity, added.card.name],
+    );
+    assert.equal((await check(dash, 200, { cookie: B })).totalCards, 6);
+    await db.item.update({ where: { id: addition.id }, data: { archivedAt: new Date() } });
+    const restored = await check(dash, 200, { cookie: A });
+    assert.equal(restored.totalCards, me.totalCards);
+    assert.deepEqual(restored.recentItems, me.recentItems);
+    assert.ok(
+      !(await check('/items', 200, { cookie: A })).items.some((row) => row.id === addition.id),
+    );
+    console.log(
+      'PASS trade-list/dashboard counts, separate and closed chat histories, stock/archive consistency.',
+    );
     console.log(
       'HTTP_SAMPLES ' +
         JSON.stringify({
