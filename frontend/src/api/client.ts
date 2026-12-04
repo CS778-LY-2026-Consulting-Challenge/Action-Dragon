@@ -1,4 +1,4 @@
-import type { HealthResponse, ApiResponse, CollectionItem } from '../types/api';
+import type { HealthResponse, ApiResponse, CollectionItem, Page } from '../types/api';
 const base = (import.meta.env.VITE_API_BASE_URL || '/api').replace(/\/$/, '');
 export class ApiError extends Error {
   constructor(
@@ -47,4 +47,5 @@ export const getHealth = (signal?: AbortSignal) => request<HealthResponse>('/hea
  * GET /api/items — the signed-in user's collection, newest first.
  * GET /api/items —— 当前登录用户的收藏，最新的排前面。
  */
-export const getItems = (signal?: AbortSignal) => request<CollectionItem[]>('/items', { signal });
+export const getItems = (signal?: AbortSignal) =>
+  request<Page<CollectionItem>>('/items', { signal });
