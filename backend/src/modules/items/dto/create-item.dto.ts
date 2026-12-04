@@ -14,7 +14,7 @@ import {
 } from 'class-validator';
 
 //  One player cannot own more than this many copies of one printing
-export const Max_COPIES = 9999;
+export const MAX_COPIES = 9999;
 
 // IsBoolean, IsEnum, IsInt, IsNumberString, IsOptional, IsString, IsUUID, Length, MaxLength, Min
 export class CreateItemDto {
@@ -23,7 +23,7 @@ export class CreateItemDto {
 
   @IsInt()
   @Min(1)
-  @Max(Max_COPIES)
+  @Max(MAX_COPIES)
   quantity!: number;
 
   //Omitted by the app: the service falls back to the caller's active collection.
@@ -35,7 +35,8 @@ export class CreateItemDto {
   @IsOptional()
   @IsInt()
   @Min(0)
-  @Max(Max_COPIES)
+  @Max(MAX_COPIES)
+  tradeQuantity?: number;
 
   // NM / LP / MP / HP / DMG, or UNKNOWN for the "Not sure" chip.
   @IsOptional()
@@ -51,7 +52,7 @@ export class CreateItemDto {
   @IsOptional()
   @IsString()
   @MaxLength(16)
-  langage?: string;
+  language?: string;
 
   // True once the player has picked the exact printing, not just a card name
   @IsOptional()
@@ -67,7 +68,7 @@ export class CreateItemDto {
   // MUST be sent together with `currency`
   @IsOptional()
   @IsNumberString()
-  purchasePrince?: string;
+  purchasePrice?: string;
 
   // Which currency `purchasePrice` is in, e.g. "NZD", "USD", "JPY".
   @IsOptional()
