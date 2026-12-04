@@ -24,30 +24,33 @@ frontend/
   src/
     main.tsx                   React 入口
     routes/ layouts/           React Router、App Shell 和公共导航
+    auth/                      登录状态（AuthProvider）、路由守卫、Google 按钮和账户菜单
     api/ types/ hooks/         类型化 fetch、通信类型和共享 hooks
     components/                页面骨架、读取中/错误/空状态、交易入口
     pages/                     各页面独立目录
 docs/                          数据字典、ER 图及接口合同
-backend/.env.example           本地数据库与 JWT 配置模板
+backend/.env.example           本地数据库、JWT、Google 登录与发信配置模板
+frontend/.env.example          前端配置模板；实际值写在 frontend/.env.local
 package.json / package-lock.json  根工具链；frontend 与 backend 各有独立锁文件
 ```
 
 ## 模块所有者
 
-| 成员     | 开发区域                                                  |
-| -------- | --------------------------------------------------------- |
-| Hardian  | Schema、迁移、Prisma、登录与用户资料、区域 seed、匹配 API |
-| Nora     | 收藏夹和持卡批次前后端、区域选择与 Nearby Matching 界面   |
-| Pony     | Card Search、Wishlist、Import 与后续部署                  |
-| Huanyu   | 交易、状态、公共地点选择；接入实际卡牌数据时协调导入映射  |
-| Haixiang | 公共前端整合、CI、README、Home 和 Chat                    |
+| 成员     | 开发区域                                                 |
+| -------- | -------------------------------------------------------- |
+| Hardian  | Schema、迁移、Prisma、用户资料、区域 seed、匹配 API      |
+| Nora     | 收藏夹和持卡批次前后端、区域选择与 Nearby Matching 界面  |
+| Pony     | 登录注册、Card Search、Wishlist、Import 与后续部署       |
+| Huanyu   | 交易、状态、公共地点选择；接入实际卡牌数据时协调导入映射 |
+| Haixiang | 公共前端整合、CI、README、Home 和 Chat                   |
 
 ## 前端入口
 
 | 路径               | 页面目录与用途                                      |
 | ------------------ | --------------------------------------------------- |
 | `/`                | `frontend/src/pages/home/` · Home                   |
-| `/login`           | `frontend/src/pages/login/` · Login                 |
+| `/login`           | `frontend/src/pages/login/` · Sign in               |
+| `/signup`          | `frontend/src/pages/signup/` · Create account       |
 | `/profile`         | `frontend/src/pages/profile/` · Profile             |
 | `/search`          | `frontend/src/pages/search/` · Card Search          |
 | `/collection`      | `frontend/src/pages/collection/` · My Collection    |
@@ -58,6 +61,8 @@ package.json / package-lock.json  根工具链；frontend 与 backend 各有独�
 | `/trades/:id`      | `frontend/src/pages/trade-details/` · Trade Details |
 | `/chats`           | `frontend/src/pages/chats/` · Chats                 |
 | `/trades/:id/chat` | `frontend/src/pages/chat/` · Trade Chat             |
+
+`/profile`、`/collection`、`/import`、`/nearby` 和 `/trades/:id` 需要登录，未登录时跳到 `/login?next=…`，登录后回到原页面；其他页面自己显示未登录状态。页面里用 `useAuth()`（`frontend/src/auth/AuthContext.ts`）读取当前账户。
 
 在 Chats 列表选择交易即可进入会话。聊天页也支持通过交易 ID 直接访问，并提供查看交易详情的入口。公共状态组件显示真实服务状态。新增接口请在对应 Nest 模块注册 Controller、Service 和 DTO，并在 frontend/src/api 中添加有类型的请求方法。跨模块先协调响应结构和授权策略，公共模型改动交由 Hardian 评审。
 
