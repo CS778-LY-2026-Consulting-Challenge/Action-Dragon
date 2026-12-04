@@ -44,7 +44,7 @@ export class ItemsService {
     const hasPrice = dto.purchasePrice !== undefined;
     const hasCurrency = dto.currency !== undefined;
     if (hasPrice !== hasCurrency) {
-      throw new BadRequestException('Send perchasePrice and currency together, or neither');
+      throw new BadRequestException('Send purchasePrice and currency together, or neither');
     }
     // The column only  accepts ^[A-Z]{3}$, so "nzd" would be rejected by Postgres
     const currency = dto.currency?.toUpperCase();
