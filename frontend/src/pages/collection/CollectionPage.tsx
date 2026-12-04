@@ -18,8 +18,8 @@ export function CollectionPage() {
     setFailed(false);
 
     getItems(controller.signal).then(
-      (rows) => {
-        if (!controller.signal.aborted) setItems(rows);
+      (page) => {
+        if (!controller.signal.aborted) setItems(page.items);
       },
       () => {
         if (!controller.signal.aborted) setFailed(true);
