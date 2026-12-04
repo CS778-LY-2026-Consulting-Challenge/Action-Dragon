@@ -1,6 +1,6 @@
 # 数据库设计 · Action Dragon
 
-V1 迁移 `20261201000100_team_foundation` 在 PostgreSQL 17 中创建九张业务表。V2 迁移 `20261202000200_expand_card_catalog` 将 card_catalog 扩展为 24 列，九张业务表共 88 列。Hardian 负责评审公共 Prisma 模型与迁移。SQL 迁移同时管理 Prisma 模型无法描述的检查、部分唯一索引和触发器。
+V1 迁移 `20261201000100_team_foundation` 在 PostgreSQL 17 中创建九张业务表。V2 迁移 `20261202000200_expand_card_catalog` 将 card_catalog 扩展为 24 列，九张业务表共 88 列。迁移 `20261204000100_sign_in_accounts` 为登录在 users 增加 google_sub、email_verified_at，password_hash 改为可空，并新增 email_verifications 表。Hardian 负责评审公共 Prisma 模型与迁移。SQL 迁移同时管理 Prisma 模型无法描述的检查、部分唯一索引和触发器。
 
 ## 实体关系
 
@@ -41,17 +41,33 @@ erDiagram
 
 登录身份、个人资料与区域共享授权。
 
-| 字段            | PostgreSQL 类型 | 可空 | 默认值             | 约束及用途                    |
-| --------------- | --------------- | ---- | ------------------ | ----------------------------- |
-| id              | uuid            | 否   | gen_random_uuid()  | PK。用户标识                  |
-| display_name    | varchar(80)     | 否   | —                  | 显示昵称                      |
-| email           | varchar(254)    | 否   | —                  | UNIQUE。规范化登录邮箱        |
-| password_hash   | text            | 否   | —                  | 密码哈希                      |
-| avatar_url      | text            | 是   | NULL               | 可选头像                      |
-| area_id         | uuid            | 是   | NULL               | FK → areas.id。主动选择的区域 |
-| location_opt_in | boolean         | 否   | false              | 是否同意附近匹配              |
-| created_at      | timestamptz(3)  | 否   | now()              | 建档时间                      |
-| updated_at      | timestamptz(3)  | 否   | now() + 更新触发器 | 最近修改时间                  |
+| 字段              | PostgreSQL 类型 | 可空 | 默认值             | 约束及用途                                 |
+| ----------------- | --------------- | ---- | ------------------ | ------------------------------------------ |
+| id                | uuid            | 否   | gen_random_uuid()  | PK。用户标识                               |
+| display_name      | varchar(80)     | 否   | —                  | 显示昵称                                   |
+| email             | varchar(254)    | 否   | —                  | UNIQUE。规范化登录邮箱                     |
+| password_hash     | text            | 是   | NULL               | scrypt 密码哈希；仅 Google 登录的账号为空  |
+| avatar_url        | text            | 是   | NULL               | 可选头像                                   |
+| area_id           | uuid            | 是   | NULL               | FK → areas.id。主动选择的区域              |
+| location_opt_in   | boolean         | 否   | false              | 是否同意附近匹配                           |
+| created_at        | timestamptz(3)  | 否   | now()              | 建档时间                                   |
+| updated_at        | timestamptz(3)  | 否   | now() + 更新触发器 | 最近修改时间                               |
+| google_sub        | varchar(255)    | 是   | NULL               | UNIQUE。Google 账号标识（ID token 的 sub） |
+| email_verified_at | timestamptz(3)  | 是   | NULL               | 邮箱验证码或 Google 确认邮箱的时间         |
+
+### email_verifications
+
+非 Gmail 邮箱注册时发送的一次性验证码。只保存验证码的 HMAC 哈希。
+
+| 字段        | PostgreSQL 类型 | 可空 | 默认值            | 约束及用途                               |
+| ----------- | --------------- | ---- | ----------------- | ---------------------------------------- |
+| id          | uuid            | 否   | gen_random_uuid() | PK                                       |
+| email       | varchar(254)    | 否   | —                 | 规范化邮箱；与 created_at 组成索引       |
+| code_hash   | varchar(128)    | 否   | —                 | HMAC-SHA256(邮箱:验证码)                 |
+| attempts    | integer         | 否   | 0                 | 输错次数，满 5 次作废                    |
+| expires_at  | timestamptz(3)  | 否   | —                 | 发送后 10 分钟过期                       |
+| consumed_at | timestamptz(3)  | 是   | NULL              | 已使用、被新验证码取代或作废的时间       |
+| created_at  | timestamptz(3)  | 否   | now()             | 发送时间，用于 60 秒重发间隔和每小时上限 |
 
 ### venues
 

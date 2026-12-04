@@ -1,6 +1,9 @@
-import { IsEmail } from 'class-validator';
+import { IsString, Length } from 'class-validator';
+import { EmailDto, PASSWORD_MAX } from './auth.dto';
 
-export class LoginDto {
-  @IsEmail({}, { message: 'A valid email address is required' })
-  email: string;
+/** POST /auth/login: email and password. */
+export class LoginDto extends EmailDto {
+  @IsString()
+  @Length(1, PASSWORD_MAX, { message: 'Password is required' })
+  password: string;
 }
