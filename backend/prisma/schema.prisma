@@ -31,6 +31,20 @@ enum TradeStatus {
   CANCELLED
 }
 
+/// One-time sign-up codes for non-Gmail addresses. Only a hash of the code is stored.
+model EmailVerification {
+  id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email      String    @db.VarChar(254)
+  codeHash   String    @map("code_hash") @db.VarChar(128)
+  attempts   Int       @default(0)
+  expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
+  consumedAt DateTime? @map("consumed_at") @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@index([email, createdAt])
+  @@map("email_verifications")
+}
+
 model Area {
   id        String  @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   name      String  @db.VarChar(100)
@@ -48,7 +62,12 @@ model User {
   id               String         @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   displayName      String         @map("display_name") @db.VarChar(80)
   email            String         @unique @db.VarChar(254)
-  passwordHash     String         @map("password_hash") @db.Text
+  /// Null for accounts that only sign in with Google.
+  passwordHash     String?        @map("password_hash") @db.Text
+  /// Google account id (the ID token's "sub"); set when the user signs in with Google.
+  googleSub        String?        @unique @map("google_sub") @db.VarChar(255)
+  /// When the email address was confirmed (by a sign-up code or by Google).
+  emailVerifiedAt  DateTime?      @map("email_verified_at") @db.Timestamptz(3)
   avatarUrl        String?        @map("avatar_url") @db.Text
   areaId           String?        @map("area_id") @db.Uuid
   locationOptIn    Boolean        @default(false) @map("location_opt_in")
