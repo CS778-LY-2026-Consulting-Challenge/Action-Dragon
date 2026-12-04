@@ -192,6 +192,28 @@ describe('/api/trades/requests', () => {
     await post({ itemId, ownerId }, requesterId).expect(400);
   });
 
+  it('shows details only to the two participants', async () => {
+    const itemId = (await item()).id;
+    const { body } = await post({ itemId }, requesterId).expect(201);
+    const detail = (id: string, userId?: string) => {
+      const call = request(app.getHttpServer()).get('/api/trades/requests/' + id);
+      if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
+      return call;
+    };
+    const { id } = body.data;
+    for (const participant of [ownerId, requesterId]) {
+      const result = await detail(id, participant).expect(200);
+      expect(result.body.data).toEqual(body.data);
+    }
+    const hidden = await detail(id, otherRequesterId).expect(404);
+    const missing = await detail(randomUUID(), ownerId).expect(404);
+    expect(hidden.body.message).toEqual(missing.body.message);
+    await detail('invalid', ownerId).expect(400);
+    await detail(id).expect(401);
+    await detail(id, 'user-a').expect(401);
+    await detail(id, randomUUID()).expect(401);
+  });
+
   it('rejects self requests, missing or archived items and unavailable copies', async () => {
     const itemId = (await item()).id;
     await post({ itemId }, ownerId).expect(400);

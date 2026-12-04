@@ -86,6 +86,17 @@ export class TradesService {
     return { items: page.map(tradeView), nextCursor };
   }
 
+  async detail(userId: string, tradeId: string) {
+    requireAccountId(userId);
+    const { id } = await this.databaseUser(this.db, userId);
+    const trade = await this.db.tradeRequest.findFirst({
+      where: { id: tradeId, OR: [{ requesterId: id }, { ownerId: id }] },
+      select: tradeSelect,
+    });
+    if (!trade) throw new NotFoundException('Trade request not found');
+    return tradeView(trade);
+  }
+
   async create(userId: string, itemId: string) {
     requireAccountId(userId);
     try {

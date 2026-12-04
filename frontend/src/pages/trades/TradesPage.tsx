@@ -3,17 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { listTradeRequests, type Direction, type TradeRequest } from '../../api/trades';
 import { TradeLookup } from '../../components/TradeLookup';
+import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
 import type { Page } from '../../types/api';
 
 const labels = { incoming: 'Incoming', outgoing: 'Outgoing' } as const;
-const colors = {
-  PENDING: 'bg-amber-400/10 text-amber-200',
-  ACCEPTED: 'bg-sky-400/10 text-sky-200',
-  DECLINED: 'bg-rose-400/10 text-rose-200',
-  COMPLETED: 'bg-emerald-400/10 text-emerald-200',
-  CANCELLED: 'bg-white/10 text-muted',
-};
-const date = new Intl.DateTimeFormat('en-NZ', { dateStyle: 'medium', timeStyle: 'short' });
 
 export function TradesPage() {
   const [params] = useSearchParams();
@@ -54,7 +47,7 @@ export function TradesPage() {
           <p role="status" className="text-sm text-amber-200">
             Sample data · Development preview. Sample IDs cannot open trade details.
           </p>
-          <Rows direction={direction} items={samples(direction)} />
+          <Rows direction={direction} items={samples(direction)} preview />
         </>
       ) : (
         <RequestList key={direction} direction={direction} />
@@ -141,7 +134,15 @@ function RequestList({ direction }: { direction: Direction }) {
   );
 }
 
-function Rows({ direction, items }: { direction: Direction; items: TradeRequest[] }) {
+function Rows({
+  direction,
+  items,
+  preview = false,
+}: {
+  direction: Direction;
+  items: TradeRequest[];
+  preview?: boolean;
+}) {
   return (
     <ul className="space-y-3">
       {items.map((trade) => (
@@ -150,11 +151,7 @@ function Rows({ direction, items }: { direction: Direction; items: TradeRequest[
             <h2 className="min-w-0 break-words text-lg font-semibold">
               {trade.cardName} <span className="text-sm text-muted">×{trade.quantity}</span>
             </h2>
-            <span
-              className={'rounded-full px-3 py-1 text-xs font-semibold ' + colors[trade.status]}
-            >
-              {trade.status[0] + trade.status.slice(1).toLowerCase()}
-            </span>
+            <TradeStatusBadge status={trade.status} />
           </div>
           <div className="flex flex-wrap justify-between gap-2 text-sm">
             <span className="min-w-0 break-words">
@@ -162,13 +159,24 @@ function Rows({ direction, items }: { direction: Direction; items: TradeRequest[
                 ? 'From ' + trade.requester.displayName
                 : 'To ' + trade.owner.displayName}
             </span>
-            <time className="text-muted" dateTime={trade.createdAt}>
-              {date.format(new Date(trade.createdAt))}
-            </time>
+            <span className="text-muted">
+              <TradeTime value={trade.createdAt} />
+            </span>
           </div>
-          <p className="break-all text-xs text-muted">
-            Request ID · <span className="select-all">{trade.id}</span>
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="break-all text-xs text-muted">
+              Request ID · <span className="select-all">{trade.id}</span>
+            </p>
+            {!preview && (
+              <Link
+                className="text-sm underline"
+                state={{ direction }}
+                to={'/trades/' + encodeURIComponent(trade.id)}
+              >
+                View details
+              </Link>
+            )}
+          </div>
         </li>
       ))}
     </ul>
