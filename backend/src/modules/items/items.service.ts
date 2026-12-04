@@ -9,13 +9,14 @@ export class ItemsService {
   constructor(private readonly db: PrismaService) {}
 
   async list() {
-    return this.db.item.findMany({
+    const items = await this.db.item.findMany({
       where: {
         archivedAt: null,
-        collection: { userId: DEMO_USERS_ID },
+        collection: { userId: DEMO_USERS_ID, archivedAt: null },
       },
       include: { card: true },
       orderBy: { createdAt: 'desc' },
     });
+    return { items, nextCursor: null };
   }
 }
