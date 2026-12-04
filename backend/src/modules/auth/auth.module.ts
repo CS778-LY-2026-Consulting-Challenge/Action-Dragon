@@ -6,6 +6,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { JwtStrategy } from './jwt.strategy';
+import { GoogleVerifier } from './google-verifier';
+import { MailService } from './mail.service';
 import { getAccessTokenSeconds, getJwtSecret } from './auth.config';
 
 @Module({
@@ -21,6 +23,6 @@ import { getAccessTokenSeconds, getJwtSecret } from './auth.config';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy],
+  providers: [AuthService, JwtStrategy, MailService, GoogleVerifier],
 })
 export class AuthModule {}
