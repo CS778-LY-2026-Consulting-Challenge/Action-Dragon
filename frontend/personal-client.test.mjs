@@ -2,6 +2,47 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createServer } from 'vite';
 
+test('Collection and Trades clients preserve the paged envelope and direction cursor', async (t) => {
+  const server = await createServer({
+    configFile: false,
+    server: { middlewareMode: true, hmr: false },
+    appType: 'custom',
+    logLevel: 'silent',
+  });
+  try {
+    const { getItems } = await server.ssrLoadModule('/src/api/client.ts');
+    const { listTradeRequests } = await server.ssrLoadModule('/src/api/trades.ts');
+    const signal = new AbortController().signal;
+    const inventory = {
+      items: [{ id: 'item-1', printingConfirmed: true, inDeck: false }],
+      nextCursor: null,
+    };
+    const trades = { items: [{ id: 'trade-1', status: 'PENDING' }], nextCursor: 'another' };
+    const fetch = t.mock.method(globalThis, 'fetch', async (url) =>
+      Response.json({ message: 'ok', data: url === '/api/items' ? inventory : trades }),
+    );
+    assert.deepEqual(await getItems(signal), inventory);
+    assert.deepEqual(await listTradeRequests('incoming', null, signal), trades);
+    assert.deepEqual(await listTradeRequests('outgoing', 'x+y', signal), trades);
+    assert.deepEqual(
+      fetch.mock.calls.map((call) => call.arguments[0]),
+      [
+        '/api/items',
+        '/api/trades/requests?direction=incoming',
+        '/api/trades/requests?direction=outgoing&cursor=x%2By',
+      ],
+    );
+    for (const {
+      arguments: [, options],
+    } of fetch.mock.calls) {
+      assert.equal(options.credentials, 'include');
+      assert.equal(options.signal, signal);
+    }
+  } finally {
+    await server.close();
+  }
+});
+
 test('personal calls use the shared transport and preserve the card client contract', async (t) => {
   const server = await createServer({
     configFile: false,
