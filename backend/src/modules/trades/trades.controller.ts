@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { Auth } from '@/common/decorators/auth.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { CreateTradeRequestDto } from './dto/create-trade-request.dto';
@@ -13,6 +13,11 @@ export class TradesController {
   @Get()
   list(@CurrentUser('userId') userId: string, @Query() query: ListTradeRequestsDto) {
     return this.trades.list(userId, query);
+  }
+
+  @Get(':id')
+  detail(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.trades.detail(userId, id);
   }
 
   @Post()
