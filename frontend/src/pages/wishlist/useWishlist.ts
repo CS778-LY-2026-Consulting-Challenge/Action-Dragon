@@ -26,7 +26,7 @@ export function useWishlist() {
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
-        // 401: no session, or a demo login that is not a database user yet.
+        // 401: not signed in, or the session has expired.
         setStatus(error instanceof ApiError && error.status === 401 ? 'signedOut' : 'error');
       },
     );
