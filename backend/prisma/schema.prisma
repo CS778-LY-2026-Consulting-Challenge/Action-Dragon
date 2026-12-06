@@ -152,6 +152,7 @@ model Item {
 
   @@index([collectionId])
   @@index([cardId, tradeQuantity])
+  @@unique([collectionId, cardId, finish, condition, language])
   @@map("items")
 }
 
