@@ -17,15 +17,30 @@ curl http://localhost:3000/api/health
 # {"data":{"status":"ok","database":"connected"},"message":"ok"}
 ```
 
-Log in as one of the demo accounts (`a@example.com` or `b@example.com`):
+## Sign in
+
+Accounts live in the `users` table. There are two ways in:
+
+- **Google** (any Google account, including Gmail): set `GOOGLE_CLIENT_ID` in `.env` to the team's Web client ID, and the same value as `VITE_GOOGLE_CLIENT_ID` in `frontend/.env.local`. The frontend's Google button posts the credential to `POST /api/auth/google`.
+- **Email sign-up** (non-Gmail addresses): ask for a code, then create the account with it. Without `SMTP_URL` the code is printed in the API log, so no mail account is needed locally.
 
 ```sh
+curl -X POST http://localhost:3000/api/auth/signup/start \
+  -H 'Content-Type: application/json' -d '{"email":"you@example.com"}'
+# copy the 6-digit code from the API log, then:
+curl -X POST http://localhost:3000/api/auth/signup/complete \
+  -H 'Content-Type: application/json' -c cookie.txt \
+  -d '{"email":"you@example.com","code":"123456","displayName":"You","password":"at least 8 chars"}'
+
+# later, sign in with email and password
 curl -X POST http://localhost:3000/api/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"email":"b@example.com"}' -c cookie.txt
+  -H 'Content-Type: application/json' -c cookie.txt \
+  -d '{"email":"you@example.com","password":"at least 8 chars"}'
 
 curl -b cookie.txt http://localhost:3000/api/auth/me
 ```
+
+Rules (code expiry, resend limits, account linking) are in `docs/api-contract.md` under 登录与身份.
 
 ## Adding your own endpoints
 
@@ -150,10 +165,10 @@ src/
 
 ## Database and identity
 
-- **Identity.** PostgreSQL and Prisma now support the nine core tables. `auth.service.ts` still holds two demo accounts in memory. Both
-  lookups are marked `TODO (database)`. Hardian must review password/identity verification and the UUID used as JWT subject. Using the existing cookie architecture does not
-  change the controller, the cookie or the guard.
-- **Google login.** Email-only for now, which is all the demo needs.
+- **Identity.** Accounts are rows in `users`. Email accounts store a scrypt password hash; Google accounts store the
+  Google account ID in `google_sub`. The JWT subject is the user's UUID, so the controller, the cookie and the guard did not change.
+- **Google login.** While the Google project is in Testing, only Google accounts on its test-user list can sign in
+  (up to 100). Ask Pony to add yours.
 
 ## Import a Scryfall catalog
 

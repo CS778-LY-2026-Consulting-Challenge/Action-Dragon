@@ -16,7 +16,7 @@ type Notice =
 
 export function WishlistPage() {
   const wishlist = useWishlist();
-  // Development only: sample rows while demo logins are not database users.
+  // Development only: sample rows for checking the layout without real data.
   const [preview, setPreview] = useState(false);
   const [previewItems, setPreviewItems] = useState<WishlistItem[]>([]);
   const [removing, setRemoving] = useState<WishlistItem | null>(null);

@@ -2,6 +2,8 @@ import { Routes, Route, Link } from 'react-router-dom';
 import { AppShell } from '../layouts/AppShell';
 import { HomePage } from '../pages/home/HomePage';
 import { LoginPage } from '../pages/login/LoginPage';
+import { SignupPage } from '../pages/signup/SignupPage';
+import { RequireAuth } from '../auth/RequireAuth';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SearchPage } from '../pages/search/SearchPage';
 import { CardDetailsPage } from '../pages/card-details/CardDetailsPage';
@@ -19,17 +21,22 @@ export function AppRoutes() {
       <Route element={<AppShell />}>
         <Route index element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/signup" element={<SignupPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/cards/:oracleId" element={<CardDetailsPage />} />
-        <Route path="/collection" element={<CollectionPage />} />
+        {/* These pages show their own "Sign in" message when signed out. */}
         <Route path="/wishlist" element={<WishlistPage />} />
-        <Route path="/import" element={<ImportPage />} />
-        <Route path="/nearby" element={<NearbyPage />} />
         <Route path="/trades" element={<TradesPage />} />
-        <Route path="/trades/:id" element={<TradeDetailsPage />} />
         <Route path="/chats" element={<ChatsPage />} />
         <Route path="/trades/:id/chat" element={<ChatPage />} />
+        {/* Signed-out visitors are sent to /login?next=… and brought back afterwards. */}
+        <Route element={<RequireAuth />}>
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/collection" element={<CollectionPage />} />
+          <Route path="/import" element={<ImportPage />} />
+          <Route path="/nearby" element={<NearbyPage />} />
+          <Route path="/trades/:id" element={<TradeDetailsPage />} />
+        </Route>
         <Route
           path="*"
           element={
