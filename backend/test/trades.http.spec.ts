@@ -7,6 +7,7 @@ import request from 'supertest';
 import { AppModule } from '@/app.module';
 import { ResponseInterceptor } from '@/common/interceptors/response.interceptor';
 import { AUTH_COOKIE_NAME } from '@/modules/auth/auth.config';
+import { hashPassword } from '@/modules/auth/passwords';
 import { PrismaService } from '@/prisma/prisma.service';
 import { localDatabaseUrl } from '../scripts/local-db.cjs';
 
@@ -302,4 +303,43 @@ describe('/api/trades/requests', () => {
     ]);
     expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
   });
+
+  it('keeps both signed-in accounts in sync after each decision', async () => {
+    const login = async (id: string) => {
+      const password = randomUUID();
+      await db.user.update({
+        where: { id },
+        data: { passwordHash: await hashPassword(password) },
+        select: { id: true },
+      });
+      const session = request.agent(app.getHttpServer());
+      await session
+        .post('/api/auth/login')
+        .send({ email: id + '@example.invalid', password })
+        .expect(200);
+      return session;
+    };
+    const sender = await login(requesterId);
+    const owner = await login(ownerId);
+    const base = '/api/trades/requests';
+    for (const status of ['ACCEPTED', 'DECLINED', 'CANCELLED']) {
+      const itemId = (await item()).id;
+      const { id } = (await sender.post(base).send({ itemId }).expect(201)).body.data;
+      const path = base + '/' + id;
+      const incoming = await owner.get(base).query({ direction: 'incoming' }).expect(200);
+      expect(incoming.body.data.items).toContainEqual(
+        expect.objectContaining({ id, status: 'PENDING' }),
+      );
+      const actor = status === 'CANCELLED' ? sender : owner;
+      await actor.patch(path).send({ status }).expect(200);
+      for (const [session, direction] of [
+        [sender, 'outgoing'],
+        [owner, 'incoming'],
+      ] as const) {
+        const list = await session.get(base).query({ direction }).expect(200);
+        expect(list.body.data.items).toContainEqual(expect.objectContaining({ id, status }));
+        expect((await session.get(path).expect(200)).body.data).toMatchObject({ id, status });
+      }
+    }
+  }, 15000);
 });
