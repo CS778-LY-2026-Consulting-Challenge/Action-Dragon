@@ -1,0 +1,21 @@
+meta {
+  name: signupStart validation
+  type: http
+  seq: 81
+}
+
+post {
+  url: {{baseUrl}}/auth/signup/start
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("Missing required credentials or fields", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

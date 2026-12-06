@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { findTrade, httpStatus, partner, type ChatTrade } from '../chats/chatSource';
+import { httpStatus, partner, type ChatTrade } from '../chats/chatSource';
 import type { Session } from '../chats/ChatSession';
 import type { Message } from '../../types/personal';
 
@@ -54,7 +54,7 @@ export function useConversation(id: string, { source, verify, userId }: Session)
     }
     async function metadata() {
       const stamp = ++version;
-      const data = await findTrade(source, id, signal);
+      const data = await source.trade(id, signal);
       partner(data, userId);
       if (!active() || stamp !== version) return;
       metadataAt = Date.now();

@@ -192,7 +192,7 @@ async function run() {
       "select contype::text AS kind,count(*)::int AS count from pg_constraint where connamespace='public'::regnamespace and conrelid <> '_prisma_migrations'::regclass and contype in ('p','f','c') group by contype",
     );
     assert.deepEqual(Object.fromEntries(constraints.map((x) => [x.kind, x.count])), {
-      p: 9,
+      p: 10,
       f: 13,
       c: 10,
     });
@@ -300,6 +300,16 @@ async function run() {
           send: { data: sent, message: 'ok' },
         }),
     );
+
+    // POST /items currently uses the seed owner's ID. Exercise its supported path only.
+    const itemBody = { cardId: id(20), collectionId: id(30), language: 'it', quantity: 2 };
+    const newItem = await check('/items', 201, { method: 'POST', cookie: A, body: itemBody });
+    const more = await check('/items', 200, { method: 'POST', cookie: A, body: itemBody });
+    assert.equal(newItem.quantity, 2);
+    assert.equal(more.id, newItem.id);
+    assert.equal(more.quantity, 4);
+    assert.equal((await check(dash, 200, { cookie: A })).totalCards, me.totalCards + 4);
+    assert.equal((await check(dash, 200, { cookie: B })).totalCards, 6);
 
     if (process.env.BRU_CLI) {
       const bruno = spawnSync(

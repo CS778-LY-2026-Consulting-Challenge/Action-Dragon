@@ -55,6 +55,12 @@ export const previewChat: ChatSource = {
   async account() {
     return me;
   },
+  async trade(id, signal) {
+    signal.throwIfAborted();
+    const trade = trades.find((row) => row.id === id);
+    if (!trade) throw new ApiError(404, 'Conversation unavailable');
+    return trade;
+  },
   async trades(cursor, limit) {
     const start = Number(cursor ?? 0);
     const end = start + Math.min(limit, 5);
