@@ -1,0 +1,18 @@
+meta {
+  name: Items requires a session after logout
+  type: http
+  seq: 91
+}
+
+get {
+  url: {{baseUrl}}/items
+  body: none
+  auth: none
+}
+
+tests {
+  test("Signed-out inventory request is rejected", function () {
+    expect(res.getStatus()).to.equal(401);
+    expect(res.getBody().statusCode).to.equal(401);
+  });
+}
