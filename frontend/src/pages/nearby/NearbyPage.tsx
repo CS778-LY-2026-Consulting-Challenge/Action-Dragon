@@ -39,7 +39,9 @@ function Matches({ userId }: { userId: string }) {
         setError(
           e instanceof ApiError && [404, 501].includes(e.status)
             ? 'Nearby matching is not available yet.'
-            : 'Could not load nearby matches.',
+            : e instanceof ApiError && e.status === 403
+              ? e.message
+              : 'Could not load nearby matches.',
         );
         setLoading(false);
       },
@@ -58,7 +60,7 @@ function Matches({ userId }: { userId: string }) {
           <div>
             <h2 className="break-all">{m.cardName ?? 'Card ' + m.cardId}</h2>
             <p>
-              {m.owner.displayName} · {m.areaName} · {m.tradeQuantity} available
+              {m.owner.displayName} · {m.areaName} · {m.distanceBand} · {m.tradeQuantity} available
             </p>
           </div>
           <RequestTradeButton itemId={m.itemId} />
@@ -67,7 +69,7 @@ function Matches({ userId }: { userId: string }) {
       {loading && <p role="status">Loading matches…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !matches?.length && !page?.nextCursor && (
-        <p>No nearby matches available.</p>
+        <p>No cards from your wishlist are available within 25 km.</p>
       )}
       {!loading && (error || page?.nextCursor) && (
         <button
