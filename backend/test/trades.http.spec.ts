@@ -237,4 +237,69 @@ describe('/api/trades/requests', () => {
       await db.collection.update({ where: { id: collectionId }, data: { archivedAt: null } });
     }
   });
+
+  const pending = async (itemId: string, actor = requesterId): Promise<string> =>
+    (await post({ itemId }, actor).expect(201)).body.data.id;
+
+  function patch(id: string, status: string, actor?: string) {
+    const call = request(app.getHttpServer()).patch('/api/trades/requests/' + id);
+    if (actor) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }));
+    return call.send({ status });
+  }
+
+  it.each(['ACCEPTED', 'DECLINED', 'CANCELLED'])('restricts and records %s', async (status) => {
+    const id = await pending((await item()).id);
+    const cancelling = status === 'CANCELLED';
+    const actor = cancelling ? requesterId : ownerId;
+    await patch(id, status, cancelling ? ownerId : requesterId).expect(403);
+    await patch(id, status, otherRequesterId).expect(404);
+    const response = await patch(id, status, actor).expect(200);
+    expect(response.body.data).toMatchObject({
+      id,
+      status,
+      respondedAt: cancelling ? null : expect.any(String),
+    });
+    await patch(id, 'ACCEPTED', ownerId).expect(409);
+    await patch(id, 'CANCELLED', requesterId).expect(409);
+    expect((await db.tradeRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
+  });
+
+  it('rejects unauthenticated and invalid updates and protects completed trades', async () => {
+    const id = await pending((await item()).id);
+    await patch(id, 'ACCEPTED').expect(401);
+    await patch(id, 'COMPLETED', ownerId).expect(400);
+    const now = new Date();
+    await db.tradeRequest.update({
+      where: { id },
+      data: { status: 'COMPLETED', respondedAt: now, completedAt: now },
+    });
+    await patch(id, 'DECLINED', ownerId).expect(409);
+    await patch(id, 'CANCELLED', requesterId).expect(409);
+  });
+
+  it('rechecks reduced stock and archived items on acceptance', async () => {
+    const { id } = await item();
+    const trade = await pending(id);
+    await db.item.update({ where: { id }, data: { tradeQuantity: 0 } });
+    await patch(trade, 'ACCEPTED', ownerId).expect(409);
+    await db.item.update({ where: { id }, data: { archivedAt: new Date() } });
+    await patch(trade, 'ACCEPTED', ownerId).expect(404);
+    await patch(trade, 'CANCELLED', requesterId).expect(200);
+  });
+
+  it('allows only one acceptance for the last copy', async () => {
+    const { id } = await item();
+    const trades = [await pending(id), await pending(id, otherRequesterId)];
+    const outcomes = await Promise.all(trades.map((t) => patch(t, 'ACCEPTED', ownerId)));
+    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('cannot overwrite a concurrent cancellation or acceptance', async () => {
+    const id = await pending((await item()).id);
+    const outcomes = await Promise.all([
+      patch(id, 'CANCELLED', requesterId),
+      patch(id, 'ACCEPTED', ownerId),
+    ]);
+    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
 });

@@ -14,6 +14,8 @@ export interface TradeRequest {
 }
 
 export interface TradeDetails extends TradeRequest {
+  owner: { id: string; displayName: string };
+  requester: { id: string; displayName: string };
   venue: { id: string; name: string } | null;
   respondedAt: string | null;
   completedAt: string | null;
@@ -31,4 +33,36 @@ export function listTradeRequests(
   const query = new URLSearchParams({ direction });
   if (cursor) query.set('cursor', cursor);
   return request<Page<TradeRequest>>('/trades/requests?' + query, { signal });
+}
+
+export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+
+export function decideTrade(id: string, status: Decision) {
+  return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function requestTrade(itemId: string) {
+  return request<TradeDetails>('/trades/requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ itemId }),
+  });
+}
+
+export interface Match {
+  itemId: string;
+  cardId: string;
+  cardName?: string;
+  owner: TradeDetails['owner'];
+  areaName: string;
+  tradeQuantity: number;
+}
+
+export function listMatches(cursor: string | null, signal: AbortSignal) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
+  return request<Page<Match>>('/trades/matches' + query, { signal });
 }
