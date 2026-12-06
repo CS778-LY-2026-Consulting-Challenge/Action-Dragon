@@ -96,11 +96,12 @@ async function inventory(db: PrismaClient) {
   assert.equal(constraints.find((c) => c.kind === 'c')?.count, 10);
   const partial = await db.$queryRaw<
     { name: string }[]
-  >`SELECT indexrelid::regclass::text AS name FROM pg_index WHERE indpred IS NOT NULL AND indisunique AND indrelid IN ('wishlist_items'::regclass,'trade_requests'::regclass) ORDER BY 1`;
+  >`SELECT indexrelid::regclass::text AS name FROM pg_index WHERE indpred IS NOT NULL AND indisunique AND indrelid IN ('wishlist_items'::regclass,'trade_requests'::regclass,'items'::regclass) ORDER BY 1`;
   for (const name of [
     'wishlist_any_printing',
     'wishlist_specific_printing',
     'trades_one_active_request',
+    'items_one_live_row',
   ])
     assert(partial.some((x) => x.name === name));
   console.log('Columns, constraints and partial unique indexes verified.', constraints);
