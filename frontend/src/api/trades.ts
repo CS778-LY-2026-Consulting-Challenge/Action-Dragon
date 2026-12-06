@@ -59,6 +59,7 @@ export interface Match {
   cardName?: string;
   owner: TradeDetails['owner'];
   areaName: string;
+  distanceBand: string;
   tradeQuantity: number;
 }
 

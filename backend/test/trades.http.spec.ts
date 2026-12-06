@@ -342,4 +342,91 @@ describe('/api/trades/requests', () => {
       }
     }
   }, 15000);
+
+  it('matches only opted-in nearby inventory on the caller’s wishlist', async () => {
+    const areaId = randomUUID(),
+      far = randomUUID(),
+      wish = randomUUID(),
+      printing = randomUUID();
+    const { oracleId } = await db.cardCatalog.findUniqueOrThrow({
+      where: { id: cardId },
+      select: { oracleId: true },
+    });
+    const matches = (query: Record<string, string | number> = {}) =>
+      request(app.getHttpServer())
+        .get('/api/trades/matches')
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .query(query);
+    const page = async (query: Record<string, string | number> = {}) =>
+      (await matches(query).expect(200)).body.data;
+    const enable = (id: string, area: string) =>
+      db.user.update({
+        where: { id },
+        data: { locationOptIn: true, areaId: area },
+        select: { id: true },
+      });
+    await request(app.getHttpServer()).get('/api/trades/matches').expect(401);
+    await matches().expect(403);
+    await matches({ radiusKm: 101 }).expect(400);
+    await matches({ cursor: 'invalid' }).expect(400);
+    try {
+      await db.area.createMany({
+        data: [areaId, far].map((id, n) => ({
+          id,
+          name: id,
+          city: 'Test',
+          latitude: 0,
+          longitude: n * 0.5,
+        })),
+      });
+      await enable(requesterId, areaId);
+      const first = await item(),
+        second = await item(),
+        archived = await item(1, new Date());
+      await db.wishlistItem.createMany({
+        data: [
+          { id: wish, oracleId, userId: requesterId },
+          { id: printing, oracleId, userId: requesterId, cardId },
+        ],
+      });
+      expect((await page()).items).toEqual([]);
+      await enable(ownerId, far);
+      expect((await page()).items).toEqual([]);
+      expect((await page({ radiusKm: 80 })).items.length).toBeGreaterThan(0);
+      await enable(ownerId, areaId);
+      expect((await page({ wishlistItemId: randomUUID() })).items).toEqual([]);
+      const all = (await page()).items;
+      const ids = all.map((m: { itemId: string }) => m.itemId);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toEqual(expect.arrayContaining([first.id, second.id]));
+      expect(ids).not.toContain(archived.id);
+      expect(all[0]).toEqual({
+        itemId: expect.any(String),
+        cardId,
+        cardName: 'Trade test card',
+        tradeQuantity: 1,
+        areaName: areaId,
+        distanceBand: '0–5 km',
+        owner: { id: ownerId, displayName: 'Trade test', avatarUrl: null },
+      });
+      const one = await page({ limit: 1, wishlistItemId: printing });
+      expect(one.items).toEqual(all.slice(0, 1));
+      expect((await page({ cursor: one.nextCursor })).items).toEqual(all.slice(1));
+      await patch(await pending(first.id), 'ACCEPTED', ownerId).expect(200);
+      expect((await page()).items).not.toContainEqual(
+        expect.objectContaining({ itemId: first.id }),
+      );
+      await db.user.updateMany({ where: { id: ownerId }, data: { locationOptIn: false } });
+      expect((await page()).items).toEqual([]);
+    } finally {
+      await db.$transaction([
+        db.wishlistItem.deleteMany({ where: { id: { in: [wish, printing] } } }),
+        db.user.updateMany({
+          where: { id: { in: [ownerId, requesterId] } },
+          data: { locationOptIn: false, areaId: null },
+        }),
+        db.area.deleteMany({ where: { id: { in: [areaId, far] } } }),
+      ]);
+    }
+  });
 });

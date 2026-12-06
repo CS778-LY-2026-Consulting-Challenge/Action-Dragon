@@ -43,7 +43,7 @@
 | Pony           | `POST /import/decklist`              | 本人                       | Planned                | {text}                                                     | 200 {addedCount,skipped:[{line,reason}]}，目标为本人 Wishlist      |
 | Hardian        | `GET /areas`                         | 公开                       | Planned                | city?, cursor?, limit?                                     | 200 Page<Area>                                                     |
 | Huanyu         | `GET /venues`                        | 公开                       | Planned                | areaId?, cursor?, limit?                                   | 200 Page<Venue>，仅启用地点                                        |
-| Hardian / Nora | `GET /trades/matches`                | 本人                       | Planned                | wishlistItemId?, radiusKm?, cursor?, limit?                | 200 Page<Match>，区域授权和可交换库存                              |
+| Hardian / Nora | `GET /trades/matches`                | 本人                       | 已实现¹                | wishlistItemId?, radiusKm?, cursor?, limit?                | 200 Page<Match>，区域授权和可交换库存                              |
 | Huanyu         | `GET /trades/requests`               | 交易双方                   | 已实现¹                | direction? (incoming/outgoing), status?, cursor?, limit?   | 200 Page<Trade>                                                    |
 | Huanyu         | `POST /trades/requests`              | 本人                       | 已实现¹                | {itemId}                                                   | 201 Trade，状态 PENDING、quantity=1、venue=null                    |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方                   | Implemented¹           | Trade UUID                                                 | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
@@ -67,6 +67,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 ## 交易、位置与首页
 
 `GET /api/trades/requests` 已实现。登录用户可传 `direction=incoming`（本人是持卡人）或 `direction=outgoing`（本人是请求人）；省略时列出本人参与的全部请求。可叠加 `status` 筛选，按 `createdAt`、`id` 倒序排列。默认每页 50 条，`limit` 范围为 1–100。返回 `data.items` 和 `data.nextCursor`；使用相同筛选条件并传入上一页的 `nextCursor` 作为 `cursor` 即可继续，末页游标为 `null`。
+
+`GET /api/trades/matches` 按当前账号的心愿单筛选，要求双方授权且已选区域。请求人未授权返回 403。radiusKm 为 1–100 的整数，默认 25。limit 为 1–100，默认 50。按 itemId 升序分页，cursor 为上页 nextCursor。可用 wishlistItemId 限定本人的心愿项。距离取区域中心间的区间，tradeQuantity 已扣除已接受请求。
 
 `POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体只接受 `{itemId}`。成功返回 201，交易初始为 `PENDING`，数量为 1，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求每笔占用一张。HTTP 集成测试可在已配置本地数据库的 `backend/` 目录运行 `npm run test:trades`。
 
@@ -103,7 +105,7 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 | Session / Profile           | Session 包含 id、email、displayName（string）和 avatarUrl（可空）。Profile 规划另含 avatarUrl、areaId（可空）、locationOptIn（boolean）。公开用户仅 id、displayName、avatarUrl。                                                                                                       |
 | CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                              |
 | Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。 |
-| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 规划含 itemId、cardId、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                           |
+| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                     |
 | Import                      | addedCount 为整数，skipped 元素含行号 line 与 reason。预览草案的 lines 含 line、name、quantity、匹配的 ID 或跳过原因。                                                                                                                                                                 |
 | Trade                       | id、requester、owner、itemId、cardName、quantity、status、venue、createdAt、respondedAt、completedAt。双方为公开用户；venue 为 {id,name} 或 null，两项事件时间可空。cardName 来自 item.card.name。                                                                                     |
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                        |
