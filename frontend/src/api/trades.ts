@@ -13,6 +13,16 @@ export interface TradeRequest {
   createdAt: string;
 }
 
+export interface TradeDetails extends TradeRequest {
+  venue: { id: string; name: string } | null;
+  respondedAt: string | null;
+  completedAt: string | null;
+}
+
+export function getTradeRequest(id: string, signal: AbortSignal) {
+  return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), { signal });
+}
+
 export function listTradeRequests(
   direction: Direction,
   cursor: string | null,
