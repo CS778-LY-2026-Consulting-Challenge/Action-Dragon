@@ -1,7 +1,7 @@
 meta {
   name: session
   type: http
-  seq: 3
+  seq: 86
 }
 
 get {
@@ -13,6 +13,7 @@ get {
 tests {
   test("Local test", function () {
     expect(res.getStatus()).to.equal(200);
-    expect(res.getBody().data.id).to.equal("user-a");
+    expect(res.getBody().data.id).to.match(/^[0-9a-f-]{36}$/i);
+    expect(res.getBody().data.email).to.equal(bru.getVar("fixtureEmail"));
   });
 }

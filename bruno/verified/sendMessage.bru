@@ -17,7 +17,7 @@ body:json {
 }
 
 tests {
-  test("Demo account has no database identity", function () {
+  test("Signed-out message send is rejected", function () {
     expect(res.getStatus()).to.equal(401);
   });
 }
