@@ -2,7 +2,8 @@
 const { Client } = require('pg');
 const { PrismaClient } = require('@prisma/client');
 const { randomBytes, createHash } = require('node:crypto');
-const { readFileSync } = require('node:fs');
+const { readFileSync, readdirSync } = require('node:fs');
+const assert = require('node:assert/strict');
 const { spawnSync } = require('node:child_process');
 const path = require('node:path');
 require('dotenv').config();
@@ -26,7 +27,17 @@ async function prepare() {
     await admin.end();
   }
   url.pathname = '/' + name;
-  const env = { ...process.env, NODE_ENV: 'test', DATABASE_URL: url.href };
+  // Runtime-only credentials for Bruno's email/password fixture. Never print them.
+  const loginPassword = randomBytes(32).toString('hex');
+  const { hashPassword } = require('../dist/modules/auth/passwords.js');
+  const fixtureHash = await hashPassword(loginPassword);
+  const env = {
+    ...process.env,
+    NODE_ENV: 'test',
+    DATABASE_URL: url.href,
+    BRUNO_LOGIN_EMAIL: 'test10@example.invalid',
+    BRUNO_LOGIN_PASSWORD: loginPassword,
+  };
   console.log('New local test database:', name);
   const migration = spawnSync(
     process.execPath,
@@ -38,7 +49,15 @@ async function prepare() {
   try {
     const applied =
       await db.$queryRaw`SELECT migration_name,checksum FROM _prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name`;
-    if (applied.length !== 2) throw Error('Unexpected V2 migration history');
+    const expected = readdirSync(path.join('prisma', 'migrations'), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    assert.deepEqual(
+      applied.map((row) => row.migration_name),
+      expected,
+      'Migration history differs from checkout',
+    );
     for (const { migration_name, checksum } of applied) {
       const raw = readFileSync(
         path.join('prisma', 'migrations', migration_name, 'migration.sql'),
@@ -63,7 +82,8 @@ async function prepare() {
           id: id(n),
           displayName: 'Fixture ' + n,
           email: 'test' + n + '@example.invalid',
-          passwordHash: 'disabled-test-account',
+          passwordHash: n === 10 ? fixtureHash : null,
+          emailVerifiedAt: n === 10 ? new Date() : null,
         })),
       });
       await tx.cardCatalog.create({
@@ -132,6 +152,28 @@ async function prepare() {
   }
   const test = spawnSync(process.execPath, ['test/mvp-http.cjs'], { env, stdio: 'inherit' });
   if (test.status !== 0) throw Error('HTTP verification failed');
+  const suites = spawnSync(
+    process.execPath,
+    [
+      require.resolve('jest/bin/jest'),
+      '--roots',
+      '../test',
+      '--runTestsByPath',
+      'test/auth.http.spec.ts',
+      'test/cards.http.spec.ts',
+      'test/trades.http.spec.ts',
+      '--runInBand',
+    ],
+    { env, stdio: 'inherit' },
+  );
+  if (suites.status !== 0) throw Error('Auth/Cards/Trades HTTP suites failed');
+  if (env.PLAYWRIGHT_MODULE) {
+    const browser = spawnSync(process.execPath, ['test/auth-chat-browser.cjs'], {
+      env,
+      stdio: 'inherit',
+    });
+    if (browser.status !== 0) throw Error('Email session and browser chat verification failed');
+  }
 }
 prepare().catch((e) => {
   console.error(e.message);

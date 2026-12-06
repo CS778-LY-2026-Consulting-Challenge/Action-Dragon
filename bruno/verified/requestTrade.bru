@@ -17,7 +17,7 @@ body:json {
 }
 
 tests {
-  test("Demo session cannot access a database trade", function () {
+  test("Signed-out trade request is rejected", function () {
     expect(res.getStatus()).to.equal(401);
   });
 }

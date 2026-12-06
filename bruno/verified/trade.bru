@@ -1,0 +1,19 @@
+meta {
+  name: Participant trade details
+  type: http
+  seq: 87
+}
+
+get {
+  url: {{baseUrl}}/trades/requests/{{tradeId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Authenticated participant can read this trade", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getEnvVar("tradeId"));
+    expect(res.getBody().data.requester.id).to.be.a("string");
+  });
+}
