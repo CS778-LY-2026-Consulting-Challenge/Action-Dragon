@@ -51,6 +51,8 @@
   "devDependencies": {
     "@commitlint/cli": "^20.5.0",
     "@commitlint/config-conventional": "^20.5.0",
+    "@emnapi/core": "1.11.3",
+    "@emnapi/runtime": "1.11.3",
     "concurrently": "^9.2.1",
     "husky": "^8.0.0",
     "lint-staged": "^16.4.0",
