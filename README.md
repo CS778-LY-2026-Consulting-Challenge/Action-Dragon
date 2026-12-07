@@ -2,6 +2,8 @@
 
 <h2>Pull and make edit from branches!</h2>
 <h1>Never edit on main/root!</h1>
+When making a new branch, please try to write your branch as the feature/function you are making.
+Also, pull from main regularly so we don't have a mountain of conflicts.
 
 A five-person team project for MTG collection management and nearby trading. The frontend provides 12 route entry points; the backend keeps the team's JWT / HttpOnly-Cookie demo authentication, unified responses, DTO validation and a database health check. PostgreSQL stores nine business tables plus trade messages.
 
@@ -60,4 +62,4 @@ npm.cmd run format
 
 ## Collaboration
 
-GitHub Actions runs three rounds of `npm ci`, ESLint, Prettier, TypeScript, Prisma validate and generate, frontend and backend builds, and tests against an isolated PostgreSQL instance on every push to a regular branch and whenever a PR is opened, updated or reopened. Commits follow Conventional Commits. 
+GitHub Actions runs three rounds of `npm ci`, ESLint, Prettier, TypeScript, Prisma validate and generate, frontend and backend builds, and tests against an isolated PostgreSQL instance on every push to a regular branch and whenever a PR is opened, updated or reopened. Commits follow Conventional Commits.
