@@ -1,0 +1,25 @@
+meta {
+  name: Cancel a pending trade
+  type: http
+  seq: 91
+}
+
+patch {
+  url: {{baseUrl}}/trades/requests/{{cancelTradeId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "status": "CANCELLED"
+  }
+}
+
+tests {
+  test("Pending request becomes CANCELLED", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getEnvVar("cancelTradeId"));
+    expect(res.getBody().data.status).to.equal("CANCELLED");
+  });
+}

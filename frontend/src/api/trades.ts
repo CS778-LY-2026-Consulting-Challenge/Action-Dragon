@@ -60,6 +60,7 @@ export interface Match {
   owner: TradeDetails['owner'];
   areaName: string;
   distanceBand: string;
+  activeRequestId: string | null;
   tradeQuantity: number;
 }
 

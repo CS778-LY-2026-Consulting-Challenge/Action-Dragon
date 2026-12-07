@@ -10,6 +10,7 @@ interface Match {
   owner: { id: string; displayName: string; avatarUrl: string | null };
   areaName: string;
   distanceBand: string;
+  activeRequestId: string | null;
   tradeQuantity: number;
 }
 
@@ -58,6 +59,9 @@ export class MatchingService {
           )
       )
       SELECT "itemId", "cardId", "cardName", owner, "areaName", "tradeQuantity",
+        (SELECT t.id FROM trade_requests t
+         WHERE t.requester_id=${userId}::uuid AND t.item_id=candidates."itemId"
+           AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
         CASE WHEN km<=5 THEN '0–5 km' WHEN km<=25 THEN '5–25 km'
           ELSE '25–100 km' END AS "distanceBand"
       FROM candidates WHERE km<=${radiusKm} AND "tradeQuantity">0
