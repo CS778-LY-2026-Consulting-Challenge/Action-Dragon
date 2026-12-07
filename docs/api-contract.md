@@ -1,6 +1,6 @@
 # HTTP API 合同
 
-根路径为 `/api`。本轮基于 sprint1 的 `270e670` 与个人合并提交 `d15f479`。合同共 35 项，19 项已注册，16 项为规划。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
+根路径为 `/api`。本轮基于 sprint1 的 `270e670` 与个人合并提交 `d15f479`。合同共 35 项，21 项已注册，14 项为规划。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
 
 ## 通用规则
 
@@ -39,8 +39,8 @@
 | Pony           | `GET /wishlist`                      | 本人                       | 已实现¹                | cursor?, limit?                                            | 200 Page<WishlistItem>                                             |
 | Pony           | `POST /wishlist`                     | 本人                       | 已实现¹                | oracleId 或 cardId 二选一，quantity?                       | 201 新建或 200 累加；WishlistItem                                  |
 | Pony           | `DELETE /wishlist/:id`               | 本人                       | 已实现¹                | 条目 ID                                                    | 204                                                                |
-| Pony           | `POST /import/decklist/preview`      | 本人                       | Planned · V2 草案      | {text}                                                     | 200 {lines}，解析结果及原因，预览只读                              |
-| Pony           | `POST /import/decklist`              | 本人                       | Planned                | {text}                                                     | 200 {addedCount,skipped:[{line,reason}]}，目标为本人 Wishlist      |
+| Pony           | `POST /import/decklist/preview`      | 本人                       | 已实现¹                | {text}，限制同导入                                         | 200 {lines}，每行的匹配结果或原因，只读不写入                      |
+| Pony           | `POST /import/decklist`              | 本人                       | 已实现¹                | {text}，最多 20000 字符、250 行卡牌                        | 200 {addedCount,skipped:[{line,reason}]}，导入本人 Wishlist        |
 | Hardian        | `GET /areas`                         | 公开                       | Planned                | city?, cursor?, limit?                                     | 200 Page<Area>                                                     |
 | Huanyu         | `GET /venues`                        | 公开                       | Planned                | areaId?, cursor?, limit?                                   | 200 Page<Venue>，仅启用地点                                        |
 | Hardian / Nora | `GET /trades/matches`                | 本人                       | Planned                | wishlistItemId?, radiusKm?, cursor?, limit?                | 200 Page<Match>，区域授权和可交换库存                              |
@@ -59,6 +59,17 @@
 setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall 导入，缺失时为 null，finishes 缺失时为 []。releasedAt 是日期，传输为 UTC 零点的 ISO 时间。开发种子的 504 张卡只有基础字段，完整字段需导入 Scryfall 数据，例如 `catalog-20.ndjson` 样例。价格字段暂不返回。
 
 心愿单的三个接口都需要登录会话对应数据库用户，未登录时返回 401。POST 不能同时传 oracleId 和 cardId，卡牌不存在返回 404。同一用户对同一张卡的同一版本选择（任意版或同一 cardId）只保留一行：再次添加时数量累加并返回 200，累加后超过 99 返回 409。返回的 card 含 name、imageUrl、setCode、collectorNumber；任意版的 setCode 和 collectorNumber 为 null，图片取该卡的一张代表印刷。删除他人或不存在的条目统一返回 404。
+
+## 卡组导入
+
+`POST /api/import/decklist` 需要登录会话对应数据库用户，未登录返回 401。请求体只接受 `{text}`：空白文本、超过 20000 字符或带其他字段返回 400，可识别的卡牌行超过 250 行也返回 400。成功固定返回 200，即使一张卡都没导入。
+
+- 解析：每行为“数量 卡名”，数量可写 `4`、`4x` 或省略（按 1 张）。可在卡名后带系列代码和收藏编号，例如 `1 Lightning Bolt (M10) 146` 或 `[M10]`，以及 Moxfield 的 `*F*`、`*E*` 标记和 `#标签`。识别 Deck、Sideboard、Commander、Companion、Maybeboard 分区标题和 MTGO 的 `SB:` 前缀；空行、`//` 与 `#` 注释和 Arena 的 About 块直接忽略，不计入 skipped。所有分区的卡都会导入。
+- 匹配：卡名不区分大小写，先找完全同名的卡；找不到时按正面名匹配，例如 `Bonecrusher Giant` 对应 `Bonecrusher Giant // Stomp`。同名的衍生物、艺术卡等非套牌卡只在没有其他同名卡时使用。没写系列代码的行加入“任意版本”（cardId 为 null）；写了系列代码的行加入该版本，同一系列有多个版本且没写编号时取编号最小的一个。
+- 写入：规则与 `POST /wishlist` 相同，同一张卡的同一版本选择累加到已有行，任何一行都不超过 99 张。所有写入在一个事务里完成。
+- 返回：addedCount 是加入心愿单的总张数（`4 Lightning Bolt` 计 4）。skipped 按行号（从 1 开始）升序列出没导入的行，reason 为可直接显示的英文说明，目前有：`Quantity must be between 1 and 99`、`No card name`、`Card name is longer than 200 characters`、`No card named "…"`、`No printing of "…" in SET #编号`、`Several different cards are named "…"; add a set code`、`Your wishlist can hold at most 99 copies of "…"`。
+- 预览：`POST /api/import/decklist/preview` 的登录、请求体和行数限制与导入相同，用同样的规则解析和匹配，但不写入任何数据。lines 按行号升序，每个元素含 line、quantity、name、section（main、sideboard、commander、companion、maybeboard）、oracleId、cardId、setCode、setName、collectorNumber、imageUrl、reason。匹配成功的行 reason 为 null，name 为卡牌库中的名称；任意版本的 cardId、setCode、setName、collectorNumber 为 null，imageUrl 取代表印刷。读不出的行 quantity 和 name 为 null；读出但没匹配上的行保留写下的数量和卡名。reason 与导入的 skipped 相同，但预览不检查 99 张上限。空行、注释和分区标题不出现在 lines 中。
+- HTTP 集成测试在 `backend/` 运行 `npm run test:import`；解析与匹配的单元测试在 `src/modules/import/`。
 
 ## 收藏列表
 
@@ -104,7 +115,7 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 | CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                              |
 | Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。 |
 | Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 规划含 itemId、cardId、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                           |
-| Import                      | addedCount 为整数，skipped 元素含行号 line 与 reason。预览草案的 lines 含 line、name、quantity、匹配的 ID 或跳过原因。                                                                                                                                                                 |
+| Import                      | addedCount 为加入心愿单的总张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因，字段见“卡组导入”。                                                                    |
 | Trade                       | id、requester、owner、itemId、cardName、quantity、status、venue、createdAt、respondedAt、completedAt。双方为公开用户；venue 为 {id,name} 或 null，两项事件时间可空。cardName 来自 item.card.name。                                                                                     |
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                        |
 
