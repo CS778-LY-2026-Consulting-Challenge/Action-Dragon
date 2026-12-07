@@ -63,7 +63,7 @@ function Matches({ userId }: { userId: string }) {
               {m.owner.displayName} · {m.areaName} · {m.distanceBand} · {m.tradeQuantity} available
             </p>
           </div>
-          <RequestTradeButton itemId={m.itemId} />
+          <RequestTradeButton itemId={m.itemId} activeRequestId={m.activeRequestId} />
         </article>
       ))}
       {loading && <p role="status">Loading matches…</p>}

@@ -109,12 +109,13 @@ async function prepare() {
           ...[1, 2, 3, 4, 5, 6].map((n) => ({
             id: id(100 + n),
             quantity: n,
+            language: ['en', 'fr', 'de', 'es', 'ja', 'ko'][n - 1],
             collectionId: id(30),
           })),
           { id: id(107), quantity: 100, collectionId: id(30), archivedAt: recent },
           { id: id(108), quantity: 200, collectionId: id(32) },
           { id: id(41), quantity: 3, collectionId: id(31) },
-          { id: id(42), quantity: 3, collectionId: id(31) },
+          { id: id(42), quantity: 3, collectionId: id(31), language: 'en' },
         ].map((row) => ({ ...row, cardId: id(20), tradeQuantity: 1, createdAt: recent })),
       });
       const statuses = ['ACCEPTED', 'PENDING', 'DECLINED', 'CANCELLED', 'COMPLETED'];
