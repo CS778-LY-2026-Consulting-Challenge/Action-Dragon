@@ -1,0 +1,17 @@
+meta {
+  name: matches
+  type: http
+  seq: 27
+}
+
+get {
+  url: {{baseUrl}}/trades/matches
+  body: none
+  auth: none
+}
+
+tests {
+  test("Signed-out trade request is rejected", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

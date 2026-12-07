@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -8,6 +9,8 @@ import {
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
+
+import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const publicUser = { id: true, displayName: true, avatarUrl: true } as const;
@@ -97,28 +100,70 @@ export class TradesService {
     return tradeView(trade);
   }
 
+  private async availableItem(
+    tx: Prisma.TransactionClient,
+    itemId: string,
+    requesterId: string,
+    ownerId?: string,
+  ) {
+    // Serialize competing acceptances before counting committed copies.
+    const [item] = await tx.$queryRaw<{ ownerId: string; tradeQuantity: number }[]>`
+          SELECT c.user_id AS "ownerId", i.trade_quantity AS "tradeQuantity"
+          FROM items i JOIN collections c ON c.id = i.collection_id
+          WHERE i.id = ${itemId}::uuid AND i.archived_at IS NULL AND c.archived_at IS NULL
+          ${ownerId ? Prisma.sql`FOR NO KEY UPDATE OF i` : Prisma.sql`FOR SHARE OF i`} FOR SHARE OF c
+        `;
+    if (!item) throw new NotFoundException('Item not found');
+    if (ownerId && item.ownerId !== ownerId) throw new ConflictException('Item owner has changed');
+    if (item.ownerId === requesterId) throw new BadRequestException('Cannot request your own item');
+
+    // Each accepted trade commits one copy. Pending requests do not reserve stock.
+    const committed = await tx.tradeRequest.count({ where: { itemId, status: 'ACCEPTED' } });
+    if (committed >= item.tradeQuantity)
+      throw new ConflictException('No copies available to trade');
+
+    return item;
+  }
+
+  async update(userId: string, tradeId: string, status: UpdateTradeRequestDto['status']) {
+    requireAccountId(userId);
+    return this.db.$transaction(
+      async (tx) => {
+        const { id } = await this.databaseUser(tx, userId);
+        const trade = await tx.tradeRequest.findFirst({
+          where: { id: tradeId, OR: [{ requesterId: id }, { ownerId: id }] },
+        });
+        if (!trade) throw new NotFoundException('Trade request not found');
+        const actor = status === 'CANCELLED' ? trade.requesterId : trade.ownerId;
+        if (id !== actor) throw new ForbiddenException('You cannot perform this action');
+        if (trade.status !== 'PENDING') throw new ConflictException('Request is no longer pending');
+        if (status === 'ACCEPTED')
+          await this.availableItem(tx, trade.itemId, trade.requesterId, id);
+
+        // A competing response or cancellation must never overwrite the first decision.
+        const { count } = await tx.tradeRequest.updateMany({
+          where: { id: tradeId, status: 'PENDING' },
+          data: { status, respondedAt: status === 'CANCELLED' ? null : new Date() },
+        });
+        if (!count) throw new ConflictException('Request is no longer pending');
+        return tradeView(
+          await tx.tradeRequest.findUniqueOrThrow({
+            where: { id: tradeId },
+            select: tradeSelect,
+          }),
+        );
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+
   async create(userId: string, itemId: string) {
     requireAccountId(userId);
     try {
       return await this.db.$transaction(async (tx) => {
         const requester = await this.databaseUser(tx, userId);
 
-        // Keep inventory and archive edits from changing eligibility before the insert.
-        const [item] = await tx.$queryRaw<{ ownerId: string; tradeQuantity: number }[]>`
-          SELECT c.user_id AS "ownerId", i.trade_quantity AS "tradeQuantity"
-          FROM items i JOIN collections c ON c.id = i.collection_id
-          WHERE i.id = ${itemId}::uuid AND i.archived_at IS NULL AND c.archived_at IS NULL
-          FOR SHARE OF i, c
-        `;
-        if (!item) throw new NotFoundException('Item not found');
-        if (item.ownerId === requester.id)
-          throw new BadRequestException('Cannot request your own item');
-
-        // Each accepted trade commits one copy. Pending requests do not reserve stock.
-        const committed = await tx.tradeRequest.count({ where: { itemId, status: 'ACCEPTED' } });
-        if (committed >= item.tradeQuantity)
-          throw new ConflictException('No copies available to trade');
-
+        const item = await this.availableItem(tx, itemId, requester.id);
         const trade = await tx.tradeRequest.create({
           data: { requesterId: requester.id, ownerId: item.ownerId, itemId },
           select: tradeSelect,
