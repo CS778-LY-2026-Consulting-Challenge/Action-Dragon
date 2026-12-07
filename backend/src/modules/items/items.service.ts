@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { Condition, Finish } from '@prisma/client';
+import { Condition, Finish, Prisma } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { CreateItemDto, MAX_COPIES } from './dto/create-item.dto';
 
@@ -63,62 +63,72 @@ export class ItemsService {
     });
     if (!card) throw new NotFoundException('Card not found');
 
-    return this.db.$transaction(async (tx) => {
-      const existing = await tx.item.findFirst({
-        where: {
-          collectionId,
-          cardId: dto.cardId,
-          finish,
-          condition,
-          language,
-          archivedAt: null,
-        },
-        select: { id: true, quantity: true, tradeQuantity: true, printingConfirmed: true },
-      });
+    const attempt = () =>
+      this.db.$transaction(async (tx) => {
+        const existing = await tx.item.findFirst({
+          where: {
+            collectionId,
+            cardId: dto.cardId,
+            finish,
+            condition,
+            language,
+            archivedAt: null,
+          },
+          select: { id: true, quantity: true, tradeQuantity: true, printingConfirmed: true },
+        });
 
-      if (existing) {
-        const total = existing.quantity + quantity;
-        if (total > MAX_COPIES) {
-          throw new BadRequestException(
-            `You can hold at most ${MAX_COPIES} copies; this printing is already at ${existing.quantity}`,
-          );
+        if (existing) {
+          const total = existing.quantity + quantity;
+          if (total > MAX_COPIES) {
+            throw new BadRequestException(
+              `You can hold at most ${MAX_COPIES} copies; this printing is already at ${existing.quantity}`,
+            );
+          }
+
+          const offered = existing.tradeQuantity + tradeQuantity;
+          const item = await tx.item.update({
+            where: { id: existing.id },
+            data: {
+              quantity: total,
+              // never let the offer outgrow the stock, whatever the sum says.
+              // 管加起来是多少，挂出去的数量都不能超过持有量。
+              tradeQuantity: Math.min(offered, total),
+              // a later add that confirmed once the printing upgrades the row
+              // and  downgrades it unconfirmed.
+              printingConfirmed: existing.printingConfirmed || (dto.printingConfirmed ?? false),
+            },
+            include: { card: true },
+          });
+          return { item, created: false };
         }
 
-        const offered = existing.tradeQuantity + tradeQuantity;
-        const item = await tx.item.update({
-          where: { id: existing.id },
+        const item = await tx.item.create({
           data: {
-            quantity: total,
-            // never let the offer outgrow the stock, whatever the sum says.
-            // 管加起来是多少，挂出去的数量都不能超过持有量。
-            tradeQuantity: Math.min(offered, total),
-            // a later add that confirmed once the printing upgrades the row
-            // and  downgrades it unconfirmed.
-            printingConfirmed: existing.printingConfirmed || (dto.printingConfirmed ?? false),
+            collectionId,
+            cardId: dto.cardId,
+            quantity,
+            tradeQuantity,
+            finish,
+            condition,
+            language,
+            printingConfirmed: dto.printingConfirmed ?? false,
+            inDeck: dto.inDeck ?? false,
+            purchasePrice: dto.purchasePrice ?? null,
+            currency: currency ?? null,
           },
           include: { card: true },
         });
-        return { item, created: false };
-      }
-
-      const item = await tx.item.create({
-        data: {
-          collectionId,
-          cardId: dto.cardId,
-          quantity,
-          tradeQuantity,
-          finish,
-          condition,
-          language,
-          printingConfirmed: dto.printingConfirmed ?? false,
-          inDeck: dto.inDeck ?? false,
-          purchasePrice: dto.purchasePrice ?? null,
-          currency: currency ?? null,
-        },
-        include: { card: true },
+        return { item, created: true };
       });
-      return { item, created: true };
-    });
+
+    try {
+      return await attempt();
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002') {
+        return await attempt();
+      }
+      throw e;
+    }
   }
 
   //fall back to the player's oldest live collection, or make one(new)
