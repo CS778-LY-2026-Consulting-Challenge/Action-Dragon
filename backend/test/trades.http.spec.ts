@@ -7,6 +7,7 @@ import request from 'supertest';
 import { AppModule } from '@/app.module';
 import { ResponseInterceptor } from '@/common/interceptors/response.interceptor';
 import { AUTH_COOKIE_NAME } from '@/modules/auth/auth.config';
+import { hashPassword } from '@/modules/auth/passwords';
 import { PrismaService } from '@/prisma/prisma.service';
 import { localDatabaseUrl } from '../scripts/local-db.cjs';
 
@@ -235,6 +236,197 @@ describe('/api/trades/requests', () => {
       await post({ itemId }, requesterId).expect(404);
     } finally {
       await db.collection.update({ where: { id: collectionId }, data: { archivedAt: null } });
+    }
+  });
+
+  const pending = async (itemId: string, actor = requesterId): Promise<string> =>
+    (await post({ itemId }, actor).expect(201)).body.data.id;
+
+  function patch(id: string, status: string, actor?: string) {
+    const call = request(app.getHttpServer()).patch('/api/trades/requests/' + id);
+    if (actor) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }));
+    return call.send({ status });
+  }
+
+  it.each(['ACCEPTED', 'DECLINED', 'CANCELLED'])('restricts and records %s', async (status) => {
+    const id = await pending((await item()).id);
+    const cancelling = status === 'CANCELLED';
+    const actor = cancelling ? requesterId : ownerId;
+    await patch(id, status, cancelling ? ownerId : requesterId).expect(403);
+    await patch(id, status, otherRequesterId).expect(404);
+    const response = await patch(id, status, actor).expect(200);
+    expect(response.body.data).toMatchObject({
+      id,
+      status,
+      respondedAt: cancelling ? null : expect.any(String),
+    });
+    await patch(id, 'ACCEPTED', ownerId).expect(409);
+    await patch(id, 'CANCELLED', requesterId).expect(409);
+    expect((await db.tradeRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
+  });
+
+  it('rejects unauthenticated and invalid updates and protects completed trades', async () => {
+    const id = await pending((await item()).id);
+    await patch(id, 'ACCEPTED').expect(401);
+    await patch(id, 'COMPLETED', ownerId).expect(400);
+    const now = new Date();
+    await db.tradeRequest.update({
+      where: { id },
+      data: { status: 'COMPLETED', respondedAt: now, completedAt: now },
+    });
+    await patch(id, 'DECLINED', ownerId).expect(409);
+    await patch(id, 'CANCELLED', requesterId).expect(409);
+  });
+
+  it('rechecks reduced stock and archived items on acceptance', async () => {
+    const { id } = await item();
+    const trade = await pending(id);
+    await db.item.update({ where: { id }, data: { tradeQuantity: 0 } });
+    await patch(trade, 'ACCEPTED', ownerId).expect(409);
+    await db.item.update({ where: { id }, data: { archivedAt: new Date() } });
+    await patch(trade, 'ACCEPTED', ownerId).expect(404);
+    await patch(trade, 'CANCELLED', requesterId).expect(200);
+  });
+
+  it('allows only one acceptance for the last copy', async () => {
+    const { id } = await item();
+    const trades = [await pending(id), await pending(id, otherRequesterId)];
+    const outcomes = await Promise.all(trades.map((t) => patch(t, 'ACCEPTED', ownerId)));
+    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('cannot overwrite a concurrent cancellation or acceptance', async () => {
+    const id = await pending((await item()).id);
+    const outcomes = await Promise.all([
+      patch(id, 'CANCELLED', requesterId),
+      patch(id, 'ACCEPTED', ownerId),
+    ]);
+    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+  });
+
+  it('keeps both signed-in accounts in sync after each decision', async () => {
+    const login = async (id: string) => {
+      const password = randomUUID();
+      await db.user.update({
+        where: { id },
+        data: { passwordHash: await hashPassword(password) },
+        select: { id: true },
+      });
+      const session = request.agent(app.getHttpServer());
+      await session
+        .post('/api/auth/login')
+        .send({ email: id + '@example.invalid', password })
+        .expect(200);
+      return session;
+    };
+    const sender = await login(requesterId);
+    const owner = await login(ownerId);
+    const base = '/api/trades/requests';
+    for (const status of ['ACCEPTED', 'DECLINED', 'CANCELLED']) {
+      const itemId = (await item()).id;
+      const { id } = (await sender.post(base).send({ itemId }).expect(201)).body.data;
+      const path = base + '/' + id;
+      const incoming = await owner.get(base).query({ direction: 'incoming' }).expect(200);
+      expect(incoming.body.data.items).toContainEqual(
+        expect.objectContaining({ id, status: 'PENDING' }),
+      );
+      const actor = status === 'CANCELLED' ? sender : owner;
+      await actor.patch(path).send({ status }).expect(200);
+      for (const [session, direction] of [
+        [sender, 'outgoing'],
+        [owner, 'incoming'],
+      ] as const) {
+        const list = await session.get(base).query({ direction }).expect(200);
+        expect(list.body.data.items).toContainEqual(expect.objectContaining({ id, status }));
+        expect((await session.get(path).expect(200)).body.data).toMatchObject({ id, status });
+      }
+    }
+  }, 15000);
+
+  it('matches only opted-in nearby inventory on the caller’s wishlist', async () => {
+    const areaId = randomUUID(),
+      far = randomUUID(),
+      wish = randomUUID(),
+      printing = randomUUID();
+    const { oracleId } = await db.cardCatalog.findUniqueOrThrow({
+      where: { id: cardId },
+      select: { oracleId: true },
+    });
+    const matches = (query: Record<string, string | number> = {}) =>
+      request(app.getHttpServer())
+        .get('/api/trades/matches')
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .query(query);
+    const page = async (query: Record<string, string | number> = {}) =>
+      (await matches(query).expect(200)).body.data;
+    const enable = (id: string, area: string) =>
+      db.user.update({
+        where: { id },
+        data: { locationOptIn: true, areaId: area },
+        select: { id: true },
+      });
+    await request(app.getHttpServer()).get('/api/trades/matches').expect(401);
+    await matches().expect(403);
+    await matches({ radiusKm: 101 }).expect(400);
+    await matches({ cursor: 'invalid' }).expect(400);
+    try {
+      await db.area.createMany({
+        data: [areaId, far].map((id, n) => ({
+          id,
+          name: id,
+          city: 'Test',
+          latitude: 0,
+          longitude: n * 0.5,
+        })),
+      });
+      await enable(requesterId, areaId);
+      const first = await item(),
+        second = await item(),
+        archived = await item(1, new Date());
+      await db.wishlistItem.createMany({
+        data: [
+          { id: wish, oracleId, userId: requesterId },
+          { id: printing, oracleId, userId: requesterId, cardId },
+        ],
+      });
+      expect((await page()).items).toEqual([]);
+      await enable(ownerId, far);
+      expect((await page()).items).toEqual([]);
+      expect((await page({ radiusKm: 80 })).items.length).toBeGreaterThan(0);
+      await enable(ownerId, areaId);
+      expect((await page({ wishlistItemId: randomUUID() })).items).toEqual([]);
+      const all = (await page()).items;
+      const ids = all.map((m: { itemId: string }) => m.itemId);
+      expect(new Set(ids).size).toBe(ids.length);
+      expect(ids).toEqual(expect.arrayContaining([first.id, second.id]));
+      expect(ids).not.toContain(archived.id);
+      expect(all[0]).toEqual({
+        itemId: expect.any(String),
+        cardId,
+        cardName: 'Trade test card',
+        tradeQuantity: 1,
+        areaName: areaId,
+        distanceBand: '0–5 km',
+        owner: { id: ownerId, displayName: 'Trade test', avatarUrl: null },
+      });
+      const one = await page({ limit: 1, wishlistItemId: printing });
+      expect(one.items).toEqual(all.slice(0, 1));
+      expect((await page({ cursor: one.nextCursor })).items).toEqual(all.slice(1));
+      await patch(await pending(first.id), 'ACCEPTED', ownerId).expect(200);
+      expect((await page()).items).not.toContainEqual(
+        expect.objectContaining({ itemId: first.id }),
+      );
+      await db.user.updateMany({ where: { id: ownerId }, data: { locationOptIn: false } });
+      expect((await page()).items).toEqual([]);
+    } finally {
+      await db.$transaction([
+        db.wishlistItem.deleteMany({ where: { id: { in: [wish, printing] } } }),
+        db.user.updateMany({
+          where: { id: { in: [ownerId, requesterId] } },
+          data: { locationOptIn: false, areaId: null },
+        }),
+        db.area.deleteMany({ where: { id: { in: [areaId, far] } } }),
+      ]);
     }
   });
 });

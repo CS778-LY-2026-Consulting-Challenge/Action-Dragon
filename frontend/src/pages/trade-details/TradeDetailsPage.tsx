@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
-import { getTradeRequest, type TradeDetails } from '../../api/trades';
+import { useAuth } from '../../auth/AuthContext';
+import { decideTrade, type Decision, getTradeRequest, type TradeDetails } from '../../api/trades';
 import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
 
 export function TradeDetailsPage() {
@@ -22,6 +23,22 @@ export function TradeDetailsPage() {
 type Result = { trade: TradeDetails } | { error: number } | null;
 
 function Details({ id }: { id: string }) {
+  const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function decide(status: Decision) {
+    setBusy(true);
+    setError('');
+    try {
+      setResult({ trade: await decideTrade(id, status) });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not confirm the update.');
+      setResult(null);
+      setAttempt((n) => n + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
   const [result, setResult] = useState<Result>(null);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -99,6 +116,38 @@ function Details({ id }: { id: string }) {
           </Field>
         )}
       </dl>
+      {error && <p role="alert">{error}</p>}
+      {trade.status === 'PENDING' && user && (
+        <div className="flex flex-wrap gap-3" aria-busy={busy}>
+          {user.id === trade.owner.id && (
+            <>
+              <button
+                className="button button-primary"
+                disabled={busy}
+                onClick={() => decide('ACCEPTED')}
+              >
+                Accept
+              </button>
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => decide('DECLINED')}
+              >
+                Decline
+              </button>
+            </>
+          )}
+          {user.id === trade.requester.id && (
+            <button
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => decide('CANCELLED')}
+            >
+              Cancel request
+            </button>
+          )}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="break-all text-xs text-muted">
           Request ID · <span className="select-all">{trade.id}</span>
