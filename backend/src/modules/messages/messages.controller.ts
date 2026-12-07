@@ -1,0 +1,30 @@
+import { Body, Post, Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Auth } from '@/common/decorators/auth.decorator';
+import { CurrentUser } from '@/common/decorators/current-user.decorator';
+import { databaseUserId } from '@/common/database-user';
+import { SendMessageDto } from './send-message.dto';
+import { HistoryDto } from './history.dto';
+import { MessagesService } from './messages.service';
+
+@Auth()
+@Controller('trades/requests/:id/messages')
+export class MessagesController {
+  constructor(private readonly messages: MessagesService) {}
+  @Get()
+  history(
+    @CurrentUser('userId') subject: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Query() query: HistoryDto,
+  ) {
+    return this.messages.history(databaseUserId(subject), id, query);
+  }
+
+  @Post()
+  send(
+    @CurrentUser('userId') subject: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: SendMessageDto,
+  ) {
+    return this.messages.send(databaseUserId(subject), id, dto.content);
+  }
+}

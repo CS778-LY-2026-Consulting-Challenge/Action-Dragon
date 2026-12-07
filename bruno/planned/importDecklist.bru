@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] importDecklist
+  type: http
+  seq: 24
+}
+
+post {
+  url: {{baseUrl}}/import/decklist
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "text": "1 Brainstorm"
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

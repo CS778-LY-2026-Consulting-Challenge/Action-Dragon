@@ -1,0 +1,132 @@
+# HTTP API 合同
+
+根路径为 `/api`。本轮基于 sprint1 的 `270e670` 与个人合并提交 `d15f479`。合同共 35 项，21 项已注册，14 项为规划。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
+
+## 通用规则
+
+- 请求及响应为 JSON，字段用 camelCase，标识为 UUID，时间为 UTC ISO 8601。价格以十进制字符串传输。
+- 浏览器请求使用 `credentials: "include"`。服务端从 HttpOnly Cookie `actiondragon.access_token` 验证 JWT。私有路由必须标注 `@Auth()`，身份由 `@CurrentUser()` 取得，`@Public()` 用于公开例外。
+- 支持游标的列表默认 `limit=50`、最大 100，分页返回 `{items,nextCursor}`，末页游标为 null。业务列表使用不透明 cursor；消息历史用 before。DTO 拒绝未知属性和越界数量。
+- 读取/更新成功 200，创建 201，删除/归档 204。400 参数错误，401 未认证，404 资源不存在或无权知道其存在，403 已知资源操作无权，409 重复或状态/库存冲突。统一错误体 `{statusCode,message}`，message 可为字符串或校验信息数组。健康检查数据库不可用返回 503。
+- 仅自己的资料可包含登录邮箱，所有响应禁止输出 passwordHash。公开用户引用只含 id、displayName 和可选 avatarUrl。
+
+## 接口清单
+
+以下路径以 `/api` 为前缀。已实现表示对应 Controller 已注册；Planned/Pending 路由尚未注册。¹ 需要数据库用户 UUID。示例及测试覆盖见[集成报告](integration-report.md)。
+
+| 负责人         | 方法及路径                           | 权限                       | 实际状态               | 请求                                                       | 成功响应 data                                                      |
+| -------------- | ------------------------------------ | -------------------------- | ---------------------- | ---------------------------------------------------------- | ------------------------------------------------------------------ |
+| 公共           | `GET /health`                        | 公开                       | 已实现                 | 无                                                         | 200 {status:"ok",database:"connected"}，连库 SELECT 1              |
+| Pony           | `POST /auth/signup/start`            | 公开                       | 已实现                 | {email}，非 Gmail 邮箱                                     | 202 {message,expiresInSeconds,resendAfterSeconds}，发送 6 位验证码 |
+| Pony           | `POST /auth/signup/complete`         | 公开                       | 已实现                 | {email,code,displayName,password}                          | 201 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/login`                   | 公开                       | 已实现                 | {email,password}                                           | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/google`                  | 公开                       | 已实现                 | {credential}，Google 按钮返回的 ID token                   | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `GET /auth/me`                       | 会话                       | 已实现                 | 无                                                         | 200 Session，从 users 表读取                                       |
+| Pony           | `POST /auth/logout`                  | 公开                       | 已实现                 | 无                                                         | 200 {ok:true}，清 Cookie                                           |
+| Hardian        | `GET /me`                            | 本人                       | Planned                | 无                                                         | 200 Profile                                                        |
+| Hardian        | `PATCH /me`                          | 本人                       | Planned                | displayName?, avatarUrl?, areaId?, locationOptIn?          | 200 Profile；启用定位须已选择区域                                  |
+| Pony           | `GET /cards/search`                  | 公开                       | 已实现                 | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项   | 200 Page<CardPrinting>，卡名与版本分组查询共用                     |
+| Nora           | `GET /collections`                   | 本人                       | Planned                | cursor?, limit?                                            | 200 Page<Collection>，活动收藏夹                                   |
+| Nora           | `POST /collections`                  | 本人                       | Planned                | name, description?                                         | 201 Collection                                                     |
+| Nora           | `GET /collections/:id`               | 本人                       | Planned · V2 草案      | 本地收藏夹 ID                                              | 200 Collection                                                     |
+| Nora           | `PATCH /collections/:id`             | 本人                       | Planned                | name?, description?                                        | 200 Collection                                                     |
+| Nora           | `DELETE /collections/:id`            | 本人                       | Planned                | 无                                                         | 204 归档；活跃请求冲突规则 Pending                                 |
+| Nora           | `GET /items`                         | 已登录；当前固定样例持卡人 | 已实现，用户隔离待修复 | 无已实现查询参数                                           | 200 {items: ItemWithCard[], nextCursor: null}                      |
+| Nora           | `GET /items/:id`                     | 本人                       | Planned                | 批次 ID                                                    | 200 Item                                                           |
+| Nora           | `POST /items`                        | 已登录；当前固定样例持卡人 | 已实现，用户隔离待修复 | cardId、quantity；可选字段见下文                           | 201 新建或 200 累加，均返回 ItemWithCard                           |
+| Nora           | `PATCH /items/:id`                   | 本人                       | Planned                | 可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种 | 200 Item；库存承诺的处置 Pending                                   |
+| Nora           | `DELETE /items/:id`                  | 本人                       | Planned                | 无                                                         | 204 归档                                                           |
+| Pony           | `GET /wishlist`                      | 本人                       | 已实现¹                | cursor?, limit?                                            | 200 Page<WishlistItem>                                             |
+| Pony           | `POST /wishlist`                     | 本人                       | 已实现¹                | oracleId 或 cardId 二选一，quantity?                       | 201 新建或 200 累加；WishlistItem                                  |
+| Pony           | `DELETE /wishlist/:id`               | 本人                       | 已实现¹                | 条目 ID                                                    | 204                                                                |
+| Pony           | `POST /import/decklist/preview`      | 本人                       | 已实现¹                | {text}，限制同导入                                         | 200 {lines}，每行的匹配结果或原因，只读不写入                      |
+| Pony           | `POST /import/decklist`              | 本人                       | 已实现¹                | {text}，最多 20000 字符、250 行卡牌                        | 200 {addedCount,skipped:[{line,reason}]}，导入本人 Wishlist        |
+| Hardian        | `GET /areas`                         | 公开                       | Planned                | city?, cursor?, limit?                                     | 200 Page<Area>                                                     |
+| Huanyu         | `GET /venues`                        | 公开                       | Planned                | areaId?, cursor?, limit?                                   | 200 Page<Venue>，仅启用地点                                        |
+| Hardian / Nora | `GET /trades/matches`                | 本人                       | 已实现¹                | wishlistItemId?, radiusKm?, cursor?, limit?                | 200 Page<Match>，区域授权和可交换库存                              |
+| Huanyu         | `GET /trades/requests`               | 交易双方                   | 已实现¹                | direction? (incoming/outgoing), status?, cursor?, limit?   | 200 Page<Trade>                                                    |
+| Huanyu         | `POST /trades/requests`              | 本人                       | 已实现¹                | {itemId}                                                   | 201 Trade，状态 PENDING、quantity=1、venue=null                    |
+| Huanyu         | `GET /trades/requests/:id`           | 交易双方                   | Implemented¹           | Trade UUID                                                 | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
+| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方                   | 已实现¹                | status 必填，ACCEPTED / DECLINED / CANCELLED               | 200 Trade，地点变更待实现                                          |
+| Haixiang       | `GET /dashboard/summary`             | 本人                       | 已实现¹                | 无                                                         | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
+| Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方                   | 已实现¹                | before?, limit?                                            | 200 Page<Message>，页内正序                                        |
+| Haixiang       | `POST /trades/requests/:id/messages` | 交易双方                   | 已实现¹                | 仅 {content}                                               | 201 Message；仅 ACCEPTED 可发送为候选规则                          |
+
+## 卡牌搜索与心愿单
+
+`GET /api/cards/search` 为公开路由。q 按名称做不区分大小写的部分匹配，去除首尾空格后为 1–100 字符；setCode 为 2–8 位字母或数字，不区分大小写。只传 q 时按 name、setCode、collectorNumber、id 排序。传 oracleId 时只返回这张卡的全部印刷，按 releasedAt 从新到旧排序，日期未知的排在最后，供卡牌详情页列出版本。两个参数都缺少、oracleId 不是 UUID 或游标无效时返回 400。
+
+setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall 导入，缺失时为 null，finishes 缺失时为 []。releasedAt 是日期，传输为 UTC 零点的 ISO 时间。开发种子的 504 张卡只有基础字段，完整字段需导入 Scryfall 数据，例如 `catalog-20.ndjson` 样例。价格字段暂不返回。
+
+心愿单的三个接口都需要登录会话对应数据库用户，未登录时返回 401。POST 不能同时传 oracleId 和 cardId，卡牌不存在返回 404。同一用户对同一张卡的同一版本选择（任意版或同一 cardId）只保留一行：再次添加时数量累加并返回 200，累加后超过 99 返回 409。返回的 card 含 name、imageUrl、setCode、collectorNumber；任意版的 setCode 和 collectorNumber 为 null，图片取该卡的一张代表印刷。删除他人或不存在的条目统一返回 404。
+
+## 卡组导入
+
+`POST /api/import/decklist` 需要登录会话对应数据库用户，未登录返回 401。请求体只接受 `{text}`：空白文本、超过 20000 字符或带其他字段返回 400，可识别的卡牌行超过 250 行也返回 400。成功固定返回 200，即使一张卡都没导入。
+
+- 解析：每行为“数量 卡名”，数量可写 `4`、`4x` 或省略（按 1 张）。可在卡名后带系列代码和收藏编号，例如 `1 Lightning Bolt (M10) 146` 或 `[M10]`，以及 Moxfield 的 `*F*`、`*E*` 标记和 `#标签`。识别 Deck、Sideboard、Commander、Companion、Maybeboard 分区标题和 MTGO 的 `SB:` 前缀；空行、`//` 与 `#` 注释和 Arena 的 About 块直接忽略，不计入 skipped。所有分区的卡都会导入。
+- 匹配：卡名不区分大小写，先找完全同名的卡；找不到时按正面名匹配，例如 `Bonecrusher Giant` 对应 `Bonecrusher Giant // Stomp`。同名的衍生物、艺术卡等非套牌卡只在没有其他同名卡时使用。没写系列代码的行加入“任意版本”（cardId 为 null）；写了系列代码的行加入该版本，同一系列有多个版本且没写编号时取编号最小的一个。
+- 写入：规则与 `POST /wishlist` 相同，同一张卡的同一版本选择累加到已有行，任何一行都不超过 99 张。所有写入在一个事务里完成。
+- 返回：addedCount 是加入心愿单的总张数（`4 Lightning Bolt` 计 4）。skipped 按行号（从 1 开始）升序列出没导入的行，reason 为可直接显示的英文说明，目前有：`Quantity must be between 1 and 99`、`No card name`、`Card name is longer than 200 characters`、`No card named "…"`、`No printing of "…" in SET #编号`、`Several different cards are named "…"; add a set code`、`Your wishlist can hold at most 99 copies of "…"`。
+- 预览：`POST /api/import/decklist/preview` 的登录、请求体和行数限制与导入相同，用同样的规则解析和匹配，但不写入任何数据。lines 按行号升序，每个元素含 line、quantity、name、section（main、sideboard、commander、companion、maybeboard）、oracleId、cardId、setCode、setName、collectorNumber、imageUrl、reason。匹配成功的行 reason 为 null，name 为卡牌库中的名称；任意版本的 cardId、setCode、setName、collectorNumber 为 null，imageUrl 取代表印刷。读不出的行 quantity 和 name 为 null；读出但没匹配上的行保留写下的数量和卡名。reason 与导入的 skipped 相同，但预览不检查 99 张上限。空行、注释和分区标题不出现在 lines 中。
+- HTTP 集成测试在 `backend/` 运行 `npm run test:import`；解析与匹配的单元测试在 `src/modules/import/`。
+
+## 收藏列表
+
+`GET /api/items` 返回未归档收藏夹中的未归档批次，按 createdAt 倒序，含关联 card 以及 printingConfirmed、inDeck。Collection 使用 getItems() 解包 data 后读取 items。当前一次返回全部，nextCursor 固定为 null；collectionId、cursor 和 limit 尚未实现。控制器要求会话，但查询使用固定种子用户，**真实用户隔离尚未实现**。Dashboard 则使用实际会话 UUID，独立统计本人未归档库存；两个页面只在持卡人确实相同时可直接比对。收藏夹 CRUD、批次编辑及归档仍为规划项。
+
+## 交易、位置与首页
+
+`GET /api/trades/requests` 已实现。登录用户可传 `direction=incoming`（本人是持卡人）或 `direction=outgoing`（本人是请求人）；省略时列出本人参与的全部请求。可叠加 `status` 筛选，按 `createdAt`、`id` 倒序排列。默认每页 50 条，`limit` 范围为 1–100。返回 `data.items` 和 `data.nextCursor`；使用相同筛选条件并传入上一页的 `nextCursor` 作为 `cursor` 即可继续，末页游标为 `null`。
+
+`GET /api/trades/matches` 按当前账号的心愿单筛选，要求双方授权且已选区域。请求人未授权返回 403。radiusKm 为 1–100 的整数，默认 25。limit 为 1–100，默认 50。按 itemId 升序分页，cursor 为上页 nextCursor。可用 wishlistItemId 限定本人的心愿项。距离取区域中心间的区间，tradeQuantity 已扣除已接受请求。
+
+`POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体只接受 `{itemId}`。成功返回 201，交易初始为 `PENDING`，数量为 1，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求每笔占用一张。HTTP 集成测试可在已配置本地数据库的 `backend/` 目录运行 `npm run test:trades`。
+
+目前只处理 PENDING。卡主可接受或拒绝，请求人可取消。角色不符返回 403，非参与者返回 404，状态冲突或库存不足返回 409。接受时在事务内锁定 item，核对归属、归档情况及剩余可交易数量。每笔 ACCEPTED 占用一张，PENDING 不占库存。已接受请求的取消、完成和库存结算规则待确认。终态只读。
+
+区域选择与授权独立。附近匹配使用公开区域中心计算距离段，精确版本比较 cardId，任意版本比较 oracleId。响应不含个人坐标、私人收藏价格或邮箱。
+
+首页 totalCards 是当前用户未归档收藏夹内未归档批次 quantity 的和。recentItems 按 createdAt、id 倒序取最近 5 项，元素含 id、cardName、imageUrl、quantity、createdAt。openRequests 统计自己作为任意一方的 PENDING 和 ACCEPTED 请求。空集返回 0 和 []。
+
+## 聊天验收合同
+
+- GET/POST 均验证当前登录者是交易双方之一。匿名 401，对无关账号和不存在交易统一 404。HTTP 层限定交易参与者、拒绝代传 senderId，分页锚点限定在当前交易。
+- GET 在指定 tradeRequestId 内按 (createdAt,id) 倒序取最新 limit 条，响应中的 items 按正序显示。before 是上一页最旧元组的不透明游标，查严格更早记录。每条含 id, tradeRequestId, senderId, content, createdAt。
+- POST 仅接受普通文本 content，先 Unicode trim，再按 Unicode 码点校验 1–2000。senderId 来自认证上下文，写入成功后返回数据库记录。候选策略为仅 ACCEPTED 可发、终态可读，发送事务使用 READ COMMITTED 和 FOR SHARE 锁定参与者可见的交易行，读取状态后写入 messages，直到提交才释放锁；非 ACCEPTED 返回 409。Pending Confirmation：Huanyu 与团队确认允许发送的交易状态。
+- 页面每 3 秒刷新当前交易的新消息；跟进分页直到追上已见记录，按 id 去重并保留已载入历史。切换交易/账号或卸载时中止请求、清理上一用户状态。发送失败保留输入，发送中防止重复点击。
+- A/B/C 测试身份已用于真实 HTTP 测试，包括发送、越权、分页、伪造 senderId、正文校验、终态与并发取消。前端轮询及正式 Google 登录属于独立验收范围。
+
+## 登录与身份
+
+12 月 4 日起登录由 Pony 负责，内存中的演示账号 user-a / user-b 已移除。所有登录方式都把 users.id 写入 JWT 的 sub，私有接口直接使用该 UUID。users 表的改动（password_hash 可空、google_sub、email_verified_at、email_verifications 表）由 Hardian 评审。
+
+- Google：前端用 Google Identity Services 按钮取得 ID token，`POST /auth/google` 用 `google-auth-library` 校验签名、有效期和受众（`GOOGLE_CLIENT_ID`），并要求 Google 已确认邮箱。先按 google_sub 查找账号；找不到时按邮箱查找并绑定 google_sub；仍找不到则新建账号，昵称取 Google 名称，头像取 Google 头像，无密码。同一邮箱已绑定其他 Google 账号时返回 409。服务器未配置 `GOOGLE_CLIENT_ID` 时返回 503。
+- 邮箱注册（非 Gmail）：`signup/start` 对 gmail.com、googlemail.com 返回 400 并提示改用 Google。验证码为 6 位数字，10 分钟内有效，只保存 HMAC 哈希；新验证码使旧验证码失效；同一邮箱 60 秒内重复请求或一小时超过 5 次返回 429。已注册的邮箱收到“请直接登录”的邮件而不是验证码，响应与未注册时相同，避免暴露注册情况。`signup/complete` 校验验证码，错误时提示剩余次数，满 5 次作废；验证码过期、已用或被取代返回 400；邮箱已被注册返回 409。昵称 1–80 字符，密码 8–128 字符，用 Node scrypt 存为 `scrypt:salt:hex`。
+- 邮箱密码登录：邮箱不区分大小写。密码错误、账号不存在或仅有 Google 登录统一返回 401 “Email or password is incorrect”。同一邮箱 15 分钟内失败 10 次后返回 429（计数保存在单个 API 进程内存中）。
+- 邮件：配置 `SMTP_URL`（例如 `smtp://user:pass@host:587`）和可选的 `MAIL_FROM` 后通过 SMTP 发送；开发和测试环境未配置时把邮件内容打印到 API 日志，生产环境未配置时返回 503。
+- `GET /auth/me` 从 users 表读取 Session；sub 不是 UUID 或用户已删除时返回 401。HTTP 集成测试在 `backend/` 运行 `npm run test:auth`，Google 校验和发信使用测试替身。
+
+## 字段类型与数据映射
+
+标识为 UUID 字符串，时间为 ISO 字符串，计数和数量为整数，Page 的 nextCursor 为 string 或 null。未实现条目的下列形状是前端对接草案。未确认的归档、库存及导入冲突处置为 Pending Confirmation。
+
+| 视图                        | 字段与来源                                                                                                                                                                                                                                                                             |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session / Profile           | Session 包含 id、email、displayName（string）和 avatarUrl（可空）。Profile 规划另含 avatarUrl、areaId（可空）、locationOptIn（boolean）。公开用户仅 id、displayName、avatarUrl。                                                                                                       |
+| CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                              |
+| Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。 |
+| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                     |
+| Import                      | addedCount 为加入心愿单的总张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因，字段见“卡组导入”。                                                                    |
+| Trade                       | id、requester、owner、itemId、cardName、quantity、status、venue、createdAt、respondedAt、completedAt。双方为公开用户；venue 为 {id,name} 或 null，两项事件时间可空。cardName 来自 item.card.name。                                                                                     |
+| Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                        |
+
+## Integration Issues
+
+- Trades 读取 direction 和 cursor，Chats 仍分页列出本人交易。Chat 深链及状态刷新使用 `GET /trades/requests/:id` 一次读取对方、卡名和状态；无权或不存在均为 404。Home 统计双方参与的 PENDING、ACCEPTED 请求。PATCH 支持处理 PENDING 请求。
+
+- Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
+- Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。
+- Trade 列表当前没有 latestMessage 或 latestMessageAt。聊天历史可单独读取，聊天列表摘要由 Huanyu 对接。接受后的状态修改、完成结算和聊天发送权限仍为 Pending Confirmation。
+- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。未指定收藏夹时选取固定种子用户最早的活动收藏夹，无活动收藏夹时创建一个。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。当前 GET/POST 都未按会话 UUID 隔离；正式多用户库存验收待 Nora 修复。
+- 登录已接入数据库用户（Google 与邮箱验证码注册）。浏览器邮箱密码登录和 Google 身份提供方的端到端验收分别记录在[本轮集成报告](integration-report.md)。

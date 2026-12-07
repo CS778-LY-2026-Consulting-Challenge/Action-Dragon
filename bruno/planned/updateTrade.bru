@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] updateTrade
+  type: http
+  seq: 31
+}
+
+patch {
+  url: {{baseUrl}}/trades/requests/{{tradeId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "venueId": "{{venueId}}"
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

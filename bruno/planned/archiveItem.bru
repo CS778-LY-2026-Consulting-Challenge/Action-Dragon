@@ -1,0 +1,17 @@
+meta {
+  name: [Planned - unimplemented] archiveItem
+  type: http
+  seq: 19
+}
+
+delete {
+  url: {{baseUrl}}/items/{{itemId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

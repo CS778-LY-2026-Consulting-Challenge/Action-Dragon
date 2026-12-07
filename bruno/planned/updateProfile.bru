@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] updateProfile
+  type: http
+  seq: 6
+}
+
+patch {
+  url: {{baseUrl}}/me
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "displayName": "Fixture Tester"
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

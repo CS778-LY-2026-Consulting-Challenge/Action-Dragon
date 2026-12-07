@@ -1,0 +1,17 @@
+meta {
+  name: wishlist
+  type: http
+  seq: 20
+}
+
+get {
+  url: {{baseUrl}}/wishlist
+  body: none
+  auth: none
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

@@ -1,0 +1,17 @@
+meta {
+  name: [Planned - unimplemented] areas
+  type: http
+  seq: 25
+}
+
+get {
+  url: {{baseUrl}}/areas
+  body: none
+  auth: none
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

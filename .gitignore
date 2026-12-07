@@ -29,3 +29,9 @@ coverage/
 
 # TypeScript cache
 *.tsbuildinfo
+
+/data/
+*.jsonl
+*.jsonl.gz
+*.part
+*.dump

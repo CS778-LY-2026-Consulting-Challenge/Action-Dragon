@@ -1,0 +1,23 @@
+meta {
+  name: sendMessage
+  type: http
+  seq: 34
+}
+
+post {
+  url: {{baseUrl}}/trades/requests/{{tradeId}}/messages
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "content": "Proposed meeting at the public library."
+  }
+}
+
+tests {
+  test("Signed-out message send is rejected", function () {
+    expect(res.getStatus()).to.equal(401);
+  });
+}

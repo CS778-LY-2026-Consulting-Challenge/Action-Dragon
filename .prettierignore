@@ -14,3 +14,7 @@ coverage
 package-lock.json
 pnpm-lock.yaml
 yarn.lock
+
+.husky/_
+*.sql
+*.prisma

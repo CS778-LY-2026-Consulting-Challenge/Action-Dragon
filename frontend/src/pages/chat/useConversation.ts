@@ -1,0 +1,188 @@
+import { useEffect, useRef, useState } from 'react';
+import { httpStatus, partner, type ChatTrade } from '../chats/chatSource';
+import type { Session } from '../chats/ChatSession';
+import type { Message } from '../../types/personal';
+
+function merge(current: Message[], batch: Message[]) {
+  const known = new Map(current.map((row) => [row.id, row]));
+  for (const row of batch) known.set(row.id, row);
+  if (known.size === current.length) return current;
+  return [...known.values()].sort(
+    (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
+  );
+}
+
+interface Actions {
+  older: () => void;
+  send: (content: string) => Promise<boolean>;
+  refresh: () => void;
+}
+export function useConversation(id: string, { source, verify, userId }: Session) {
+  const [trade, setTrade] = useState<ChatTrade | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const [fatal, setFatal] = useState<number | null>(null);
+  const [notice, setNotice] = useState('');
+  const [syncError, setSyncError] = useState(false);
+  const [loaded, setLoaded] = useState(false);
+  const actions = useRef<Actions | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController(),
+      signal = ctrl.signal;
+    let head: string | null = null,
+      cursor: string | null = null,
+      current: ChatTrade | null = null;
+    let syncing = false,
+      paging = false,
+      posting = false,
+      readOnly = false,
+      metadataAt = 0;
+    let version = 0;
+    function active() {
+      return !signal.aborted;
+    }
+    function fail(error: unknown) {
+      if (!active()) return true;
+      const status = httpStatus(error);
+      if (status !== 401 && status !== 404) return false;
+      setFatal(status);
+      ctrl.abort();
+      return true;
+    }
+    async function metadata() {
+      const stamp = ++version;
+      const data = await source.trade(id, signal);
+      partner(data, userId);
+      if (!active() || stamp !== version) return;
+      metadataAt = Date.now();
+      current = data;
+      readOnly = false;
+      setBlocked(false);
+      setTrade(data);
+    }
+    function append(batch: Message[]) {
+      if (active() && batch.length)
+        setMessages((rows) =>
+          merge(
+            rows,
+            batch.filter((row) => row.tradeRequestId === id),
+          ),
+        );
+    }
+    async function sync() {
+      if (!active() || syncing) return;
+      syncing = true;
+      try {
+        await verify(signal);
+        const first = !initialized;
+        if (first || Date.now() - metadataAt >= 30000) await metadata();
+        const latest = await source.history(id, null, signal);
+        const batch = [...latest.items];
+        let page = latest;
+        // Only a completed poll advances head. A locally posted message cannot hide a gap.
+        const cursors = new Set<string>();
+        while (!first && page.nextCursor && !page.items.some((row) => row.id === head)) {
+          if (cursors.has(page.nextCursor)) throw new Error('Repeated history cursor');
+          cursors.add(page.nextCursor);
+          page = await source.history(id, page.nextCursor, signal);
+          batch.push(...page.items);
+        }
+        await verify(signal);
+        if (!active()) return;
+        if (first) {
+          cursor = latest.nextCursor;
+          setHasOlder(!!cursor);
+        }
+        initialized = true;
+        append(batch);
+        head = latest.items.at(-1)?.id ?? head;
+        setSyncError(false);
+        setLoaded(true);
+      } catch (error) {
+        if (!fail(error)) {
+          if (!initialized) {
+            setFatal(httpStatus(error));
+            ctrl.abort();
+          } else setSyncError(true);
+        }
+      } finally {
+        syncing = false;
+      }
+    }
+    let initialized = false;
+    async function older() {
+      if (!active() || paging || !cursor) return;
+      paging = true;
+      setLoadingOlder(true);
+      try {
+        const page = await source.history(id, cursor, signal);
+        await verify(signal);
+        if (!active()) return;
+        append(page.items);
+        cursor = page.nextCursor;
+        setHasOlder(!!cursor);
+      } catch (error) {
+        if (!fail(error)) setNotice('Could not load earlier messages. Try again.');
+      } finally {
+        paging = false;
+        if (active()) setLoadingOlder(false);
+      }
+    }
+    async function send(content: string) {
+      if (!active() || posting || readOnly || current?.status !== 'ACCEPTED') return false;
+      posting = true;
+      setSending(true);
+      try {
+        await verify(signal);
+        const row = await source.send(id, content, signal);
+        await verify(signal);
+        if (!active()) return false;
+        append([row]);
+        return true;
+      } catch (error) {
+        if (fail(error)) return false;
+        if (httpStatus(error) === 409) {
+          readOnly = true;
+          setBlocked(true);
+          metadataAt = 0;
+          setNotice('The trade status changed. Your draft has been kept.');
+          try {
+            await metadata();
+          } catch (cause) {
+            fail(cause);
+          }
+        } else
+          setNotice('Send could not be confirmed. Check the conversation before trying again.');
+        return false;
+      } finally {
+        posting = false;
+        if (active()) setSending(false);
+      }
+    }
+    actions.current = { older, send, refresh: sync };
+    void sync();
+    const timer = window.setInterval(sync, 3000);
+    return () => {
+      ctrl.abort();
+      window.clearInterval(timer);
+      actions.current = null;
+    };
+  }, [id, source, verify, userId]);
+  return {
+    trade,
+    messages,
+    loaded,
+    hasOlder,
+    loadingOlder,
+    sending,
+    blocked,
+    fatal,
+    notice,
+    setNotice,
+    syncError,
+    actions,
+  };
+}

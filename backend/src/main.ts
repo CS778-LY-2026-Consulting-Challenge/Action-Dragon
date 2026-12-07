@@ -40,6 +40,7 @@ async function bootstrap() {
     }),
   );
 
+  app.enableShutdownHooks();
   await app.listen(port);
 
   Logger.log(`API ready on http://localhost:${port}/api`, 'Bootstrap');

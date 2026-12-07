@@ -1,0 +1,21 @@
+meta {
+  name: signupComplete validation
+  type: http
+  seq: 82
+}
+
+post {
+  url: {{baseUrl}}/auth/signup/complete
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("Missing required credentials or fields", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}
