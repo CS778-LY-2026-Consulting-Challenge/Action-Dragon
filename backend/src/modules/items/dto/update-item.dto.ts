@@ -11,9 +11,12 @@ import {
   MaxLength,
   Min,
   Max,
+  ValidateIf,
 } from 'class-validator';
 
 import { MAX_COPIES } from './create-item.dto';
+
+const Present = () => ValidateIf((_, value) => value !== undefined);
 
 /**
  * Body for PATCH /api/items/:id. Every field is optional — send only what
@@ -31,28 +34,28 @@ import { MAX_COPIES } from './create-item.dto';
  */
 
 export class UpdateItemDto {
-  @IsOptional()
+  @Present()
   @IsUUID()
   cardId?: string;
 
-  @IsOptional()
+  @Present()
   @IsInt()
   @Min(1)
   @Max(MAX_COPIES)
   quantity?: number;
 
-  @IsOptional()
+  @Present()
   @IsInt()
   @Min(0)
   @Max(MAX_COPIES)
   tradeQuantity?: number;
 
-  @IsOptional()
+  @Present()
   @IsEnum(Condition)
   condition?: Condition;
 
   // Which version this copy is , not which version exist
-  @IsOptional()
+  @Present()
   @IsEnum(Finish)
   finish?: Finish;
 
@@ -60,15 +63,15 @@ export class UpdateItemDto {
   @IsOptional()
   @IsString()
   @MaxLength(16)
-  language?: string;
+  language?: string | null;
 
   // True once the player has picked the exact printing, not just a card name
-  @IsOptional()
+  @Present()
   @IsBoolean()
   printingConfirmed?: boolean;
 
   // Cards in a deck never appear in anyone else's nearby search
-  @IsOptional()
+  @Present()
   @IsBoolean()
   inDeck?: boolean;
 
@@ -76,11 +79,11 @@ export class UpdateItemDto {
   // MUST be sent together with `currency`
   @IsOptional()
   @IsNumberString()
-  purchasePrice?: string;
+  purchasePrice?: string | null;
 
   // Which currency `purchasePrice` is in, e.g. "NZD", "USD", "JPY".
   @IsOptional()
   @IsString()
   @Length(3, 3)
-  currency?: string;
+  currency?: string | null;
 }
