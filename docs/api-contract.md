@@ -31,11 +31,11 @@
 | Nora           | `GET /collections/:id`               | 本人                       | Planned · V2 草案      | 本地收藏夹 ID                                              | 200 Collection                                                     |
 | Nora           | `PATCH /collections/:id`             | 本人                       | Planned                | name?, description?                                        | 200 Collection                                                     |
 | Nora           | `DELETE /collections/:id`            | 本人                       | Planned                | 无                                                         | 204 归档；活跃请求冲突规则 Pending                                 |
-| Nora           | `GET /items`                         | 已登录；当前固定样例持卡人 | 已实现，用户隔离待修复 | 无已实现查询参数                                           | 200 {items: ItemWithCard[], nextCursor: null}                      |
+| Nora | `GET /items` | 本人 | 已实现 | tradeableOnly?, setCode?, finish?, condition?, cursor?, limit? | 200 Page<ItemWithCard> |
 | Nora           | `GET /items/:id`                     | 本人                       | Planned                | 批次 ID                                                    | 200 Item                                                           |
-| Nora           | `POST /items`                        | 已登录；当前固定样例持卡人 | 已实现，用户隔离待修复 | cardId、quantity；可选字段见下文                           | 201 新建或 200 累加，均返回 ItemWithCard                           |
-| Nora           | `PATCH /items/:id`                   | 本人                       | Planned                | 可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种 | 200 Item；库存承诺的处置 Pending                                   |
-| Nora           | `DELETE /items/:id`                  | 本人                       | Planned                | 无                                                         | 204 归档                                                           |
+| Nora | `POST /items` | 本人 | 已实现 | cardId、quantity；可选字段见下文 | 201 新建或 200 累加，均返回 ItemWithCard |
+| Nora | `PATCH /items/:id` | 本人 | 已实现 | cardId、可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种（null 清空） | 200 ItemWithCard；冲突规则见下文，均为 409 |
+| Nora | `DELETE /items/:id` | 本人 | 已实现 | 无 | 204 归档；有已接受交易时 409 |
 | Pony           | `GET /wishlist`                      | 本人                       | 已实现¹                | cursor?, limit?                                            | 200 Page<WishlistItem>                                             |
 | Pony           | `POST /wishlist`                     | 本人                       | 已实现¹                | oracleId 或 cardId 二选一，quantity?                       | 201 新建或 200 累加；WishlistItem                                  |
 | Pony           | `DELETE /wishlist/:id`               | 本人                       | 已实现¹                | 条目 ID                                                    | 204                                                                |
@@ -73,7 +73,7 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 ## 收藏列表
 
-`GET /api/items` 返回未归档收藏夹中的未归档批次，按 createdAt 倒序，含关联 card 以及 printingConfirmed、inDeck。Collection 使用 getItems() 解包 data 后读取 items。当前一次返回全部，nextCursor 固定为 null；collectionId、cursor 和 limit 尚未实现。控制器要求会话，但查询使用固定种子用户，**真实用户隔离尚未实现**。Dashboard 则使用实际会话 UUID，独立统计本人未归档库存；两个页面只在持卡人确实相同时可直接比对。收藏夹 CRUD、批次编辑及归档仍为规划项。
+`GET /api/items` 返回本人未归档收藏夹中的未归档批次，按 createdAt、id 倒序游标分页，含关联 card 以及 printingConfirmed、inDeck。可选 tradeableOnly（tradeQuantity > 0）、setCode（大小写不敏感）、finish、condition；limit 1–100，默认 50，cursor 为上页 nextCursor。collectionId 筛选待 `GET /collections` 实现后加入。Collection 使用 getItems() 解包 data 后读取 items。Dashboard 与 Collection 使用同一会话 UUID，统计可直接比对。收藏夹 CRUD 仍为规划项。
 
 ## 交易、位置与首页
 
@@ -128,5 +128,7 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 - Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
 - Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。
 - Trade 列表当前没有 latestMessage 或 latestMessageAt。聊天历史可单独读取，聊天列表摘要由 Huanyu 对接。接受后的状态修改、完成结算和聊天发送权限仍为 Pending Confirmation。
-- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。未指定收藏夹时选取固定种子用户最早的活动收藏夹，无活动收藏夹时创建一个。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。当前 GET/POST 都未按会话 UUID 隔离；正式多用户库存验收待 Nora 修复。
+- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。未指定收藏夹时选取本人最早的活动收藏夹，无活动收藏夹时创建一个。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。所有 items 接口按会话 UUID 隔离。
+- `PATCH /items/:id` 只改传入的字段；language、purchasePrice、currency 传 null 表示清空，购入价与币种按修改后的结果成对校验。只降低 quantity 时 tradeQuantity 随之降到 quantity。空 body 返回 400；非本人、已归档或卡牌不存在返回 404；改成本人已有的同一印次、存在已接受交易时修改 cardId/finish/condition/language、或 tradeQuantity 低于已接受交易数，均返回 409。与 trades 接受请求使用同一行锁（FOR NO KEY UPDATE）。
+- `DELETE /items/:id` 归档并返回 204；存在已接受交易时返回 409。待处理请求保留，之后接受会得到 Item not found。归档后可再次添加同一印次。
 - 登录已接入数据库用户（Google 与邮箱验证码注册）。浏览器邮箱密码登录和 Google 身份提供方的端到端验收分别记录在[本轮集成报告](integration-report.md)。
