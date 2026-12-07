@@ -15,9 +15,8 @@ describe('/api/trades/requests', () => {
   const requesterId = randomUUID();
   const otherRequesterId = randomUUID();
   const ownerId = randomUUID();
-  const collectionId = randomUUID();
   const requesterCollectionId = randomUUID();
-  const collections = [collectionId, requesterCollectionId];
+  const collections = [requesterCollectionId];
   const cardId = randomUUID();
   let app: INestApplication;
   let db: PrismaService;
@@ -57,7 +56,6 @@ describe('/api/trades/requests', () => {
           passwordHash: 'unused',
         })),
       }),
-      db.collection.create({ data: { id: collectionId, userId: ownerId, name: 'Trade test' } }),
       db.collection.create({
         data: { id: requesterCollectionId, userId: requesterId, name: 'Trade test' },
       }),
@@ -89,8 +87,22 @@ describe('/api/trades/requests', () => {
     }
   });
 
-  const item = (tradeQuantity = 1, archivedAt: Date | null = null) =>
-    db.item.create({ data: { collectionId, cardId, quantity: 1, tradeQuantity, archivedAt } });
+  function item(tradeQuantity = 1, archivedAt: Date | null = null) {
+    // Independent lots of the same printing must belong to distinct collections.
+    const collectionId = randomUUID();
+    collections.push(collectionId);
+    return db.item.create({
+      data: {
+        collection: {
+          create: { id: collectionId, userId: ownerId, name: 'Trade test ' + collectionId },
+        },
+        card: { connect: { id: cardId } },
+        quantity: 1,
+        tradeQuantity,
+        archivedAt,
+      },
+    });
+  }
 
   it('lists only participating trades, filters both directions and pages equal timestamps', async () => {
     const firstItem = await item();
@@ -216,7 +228,7 @@ describe('/api/trades/requests', () => {
   });
 
   it('rejects self requests, missing or archived items and unavailable copies', async () => {
-    const itemId = (await item()).id;
+    const { id: itemId, collectionId } = await item();
     await post({ itemId }, ownerId).expect(400);
     await post({ itemId: randomUUID() }, requesterId).expect(404);
     await post({ itemId: (await item(1, new Date())).id }, requesterId).expect(404);
@@ -400,7 +412,8 @@ describe('/api/trades/requests', () => {
       expect(new Set(ids).size).toBe(ids.length);
       expect(ids).toEqual(expect.arrayContaining([first.id, second.id]));
       expect(ids).not.toContain(archived.id);
-      expect(all[0]).toEqual({
+      expect(all.find((match: { itemId: string }) => match.itemId === second.id)).toEqual({
+        activeRequestId: null,
         itemId: expect.any(String),
         cardId,
         cardName: 'Trade test card',
@@ -412,6 +425,22 @@ describe('/api/trades/requests', () => {
       const one = await page({ limit: 1, wishlistItemId: printing });
       expect(one.items).toEqual(all.slice(0, 1));
       expect((await page({ cursor: one.nextCursor })).items).toEqual(all.slice(1));
+      // Another requester's active request must never supply this user's detail link.
+      await pending(second.id, otherRequesterId);
+      const activeId = async () =>
+        (await page()).items.find((m: { itemId: string }) => m.itemId === second.id)
+          .activeRequestId;
+      expect(await activeId()).toBeNull();
+      for (const status of ['DECLINED', 'CANCELLED'] as const) {
+        const id = await pending(second.id);
+        expect(await activeId()).toBe(id);
+        await patch(id, status, status === 'CANCELLED' ? requesterId : ownerId).expect(200);
+        expect(await activeId()).toBeNull();
+      }
+      await db.item.update({ where: { id: second.id }, data: { quantity: 2, tradeQuantity: 2 } });
+      const accepted = await pending(second.id);
+      await patch(accepted, 'ACCEPTED', ownerId).expect(200);
+      expect(await activeId()).toBe(accepted);
       await patch(await pending(first.id), 'ACCEPTED', ownerId).expect(200);
       expect((await page()).items).not.toContainEqual(
         expect.objectContaining({ itemId: first.id }),

@@ -312,9 +312,28 @@ async function run() {
     assert.equal((await check(dash, 200, { cookie: B })).totalCards, 6);
 
     if (process.env.BRU_CLI) {
+      // Bruno signs in as A. Each decision needs a separate pending request.
+      const makePending = (cookie, itemId) =>
+        check('/trades/requests', 201, { cookie, method: 'POST', body: { itemId } });
+      const accept = await makePending(B, id(101));
+      const decline = await makePending(B, id(102));
+      const cancel = await makePending(A, id(41));
       const bruno = spawnSync(
         process.execPath,
-        [process.env.BRU_CLI, 'run', '--env', 'Local', '--env-var', 'baseUrl=' + base],
+        [
+          process.env.BRU_CLI,
+          'run',
+          '--env',
+          'Local',
+          '--env-var',
+          'baseUrl=' + base,
+          '--env-var',
+          'acceptTradeId=' + accept.id,
+          '--env-var',
+          'declineTradeId=' + decline.id,
+          '--env-var',
+          'cancelTradeId=' + cancel.id,
+        ],
         { cwd: path.resolve(__dirname, '../../bruno/verified'), stdio: 'inherit' },
       );
       assert.equal(bruno.status, 0);

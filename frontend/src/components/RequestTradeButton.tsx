@@ -3,8 +3,15 @@ import { Link } from 'react-router-dom';
 import { ApiError } from '../api/client';
 import { requestTrade } from '../api/trades';
 
-export function RequestTradeButton({ itemId }: { itemId: string }) {
-  const [id, setId] = useState('');
+export function RequestTradeButton({
+  itemId,
+  activeRequestId,
+}: {
+  itemId: string;
+  activeRequestId: string | null;
+}) {
+  const [sentId, setSentId] = useState<string | null>(null);
+  const id = activeRequestId ?? sentId;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -12,7 +19,7 @@ export function RequestTradeButton({ itemId }: { itemId: string }) {
     setBusy(true);
     setError('');
     try {
-      setId((await requestTrade(itemId)).id);
+      setSentId((await requestTrade(itemId)).id);
     } catch (e) {
       setError(
         e instanceof ApiError ? e.message : 'Could not confirm whether the request was sent.',
