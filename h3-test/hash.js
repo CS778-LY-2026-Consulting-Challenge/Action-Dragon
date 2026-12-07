@@ -5,10 +5,10 @@
 //   - different user or day -> unrelated outputs
 //   - u1 and u2 are used for the angle and the distance of the offset
 
-const SECRET = "dec399";
+const SECRET = 'dec399';
 
 // Temp: FNV-1a + mulberry32; Ideally, this should be changed to SHA-256 later
-// (but technically since we are not releasing it...) 
+// (but technically since we are not releasing it...)
 // It's still a good practice to *try* to implemet it nevertheless.
 
 function fnv1a(s) {
@@ -22,7 +22,8 @@ function fnv1a(s) {
 
 function mulberry32(a) {
   return () => {
-    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    a |= 0;
+    a = (a + 0x6d2b79f5) | 0;
     let t = Math.imul(a ^ (a >>> 15), 1 | a);
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;

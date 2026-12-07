@@ -1,0 +1,21 @@
+meta {
+  name: Item creation requires cardId and quantity
+  type: http
+  seq: 88
+}
+
+post {
+  url: {{baseUrl}}/items
+  body: json
+  auth: none
+}
+
+body:json {
+  {}
+}
+
+tests {
+  test("Authenticated invalid item returns 400", function () {
+    expect(res.getStatus()).to.equal(400);
+  });
+}

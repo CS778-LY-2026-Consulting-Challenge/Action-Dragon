@@ -1,0 +1,23 @@
+meta {
+  name: [Planned - unimplemented] updateCollection
+  type: http
+  seq: 13
+}
+
+patch {
+  url: {{baseUrl}}/collections/{{collectionId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "description": "Example description"
+  }
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}

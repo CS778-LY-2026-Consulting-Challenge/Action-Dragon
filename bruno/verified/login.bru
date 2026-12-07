@@ -1,0 +1,30 @@
+meta {
+  name: login
+  type: http
+  seq: 85
+}
+
+post {
+  url: {{baseUrl}}/auth/login
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "email": "{{fixtureEmail}}",
+    "password": "{{fixturePassword}}"
+  }
+}
+
+script:pre-request {
+  bru.setVar("fixtureEmail", bru.getProcessEnv("BRUNO_LOGIN_EMAIL"));
+  bru.setVar("fixturePassword", bru.getProcessEnv("BRUNO_LOGIN_PASSWORD"));
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.email).to.equal(bru.getVar("fixtureEmail"));
+  });
+}

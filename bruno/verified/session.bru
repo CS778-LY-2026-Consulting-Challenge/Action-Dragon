@@ -1,0 +1,19 @@
+meta {
+  name: session
+  type: http
+  seq: 86
+}
+
+get {
+  url: {{baseUrl}}/auth/me
+  body: none
+  auth: none
+}
+
+tests {
+  test("Local test", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.match(/^[0-9a-f-]{36}$/i);
+    expect(res.getBody().data.email).to.equal(bru.getVar("fixtureEmail"));
+  });
+}

@@ -1,0 +1,173 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useLocation, useParams } from 'react-router-dom';
+import { ApiError } from '../../api/client';
+import { useAuth } from '../../auth/AuthContext';
+import { decideTrade, type Decision, getTradeRequest, type TradeDetails } from '../../api/trades';
+import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
+
+export function TradeDetailsPage() {
+  const { id = '' } = useParams();
+  const { state } = useLocation();
+  const back = state?.direction === 'outgoing' ? '/trades?direction=outgoing' : '/trades';
+  return (
+    <section className="max-w-3xl space-y-5">
+      <Link to={back} className="text-sm text-muted underline">
+        Back to trade requests
+      </Link>
+      <h1>Trade Details</h1>
+      <Details key={id} id={id} />
+    </section>
+  );
+}
+
+type Result = { trade: TradeDetails } | { error: number } | null;
+
+function Details({ id }: { id: string }) {
+  const { user } = useAuth();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function decide(status: Decision) {
+    setBusy(true);
+    setError('');
+    try {
+      setResult({ trade: await decideTrade(id, status) });
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'Could not confirm the update.');
+      setResult(null);
+      setAttempt((n) => n + 1);
+    } finally {
+      setBusy(false);
+    }
+  }
+  const [result, setResult] = useState<Result>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    getTradeRequest(id, controller.signal).then(
+      (trade) => {
+        if (!controller.signal.aborted) setResult({ trade });
+      },
+      (error: unknown) => {
+        if (!controller.signal.aborted)
+          setResult({ error: error instanceof ApiError ? error.status : 0 });
+      },
+    );
+    return () => controller.abort();
+  }, [id, attempt]);
+
+  if (!result) return <p role="status">Loading trade details…</p>;
+  if ('error' in result) {
+    const code = result.error;
+    const message =
+      code === 401
+        ? 'Sign in with a database account to view this request.'
+        : code === 400
+          ? 'Invalid trade request ID.'
+          : code === 404 || code === 403
+            ? 'Trade request not found.'
+            : 'Couldn’t load trade details.';
+    return (
+      <div role="alert" className="glass-panel space-y-4 p-6">
+        <p>{message}</p>
+        {code === 401 && (
+          <Link className="button button-primary" to="/login">
+            Sign in
+          </Link>
+        )}
+        {![400, 401, 403, 404].includes(code) && (
+          <button
+            className="button button-secondary"
+            onClick={() => {
+              setResult(null);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Retry
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const { trade } = result;
+  return (
+    <article className="glass-panel space-y-6 p-5 sm:p-7">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h2 className="min-w-0 break-words text-xl font-semibold">
+          {trade.cardName} <span className="text-base text-muted">×{trade.quantity}</span>
+        </h2>
+        <TradeStatusBadge status={trade.status} />
+      </div>
+      <dl className="grid gap-5 border-y border-white/10 py-5 sm:grid-cols-2">
+        <Field label="Requester">{trade.requester.displayName}</Field>
+        <Field label="Card owner">{trade.owner.displayName}</Field>
+        <Field label="Requested">
+          <TradeTime value={trade.createdAt} />
+        </Field>
+        <Field label="Meeting venue">{trade.venue?.name ?? 'Not selected'}</Field>
+        {trade.respondedAt && (
+          <Field label="Responded">
+            <TradeTime value={trade.respondedAt} />
+          </Field>
+        )}
+        {trade.completedAt && (
+          <Field label="Completed">
+            <TradeTime value={trade.completedAt} />
+          </Field>
+        )}
+      </dl>
+      {error && <p role="alert">{error}</p>}
+      {trade.status === 'PENDING' && user && (
+        <div className="flex flex-wrap gap-3" aria-busy={busy}>
+          {user.id === trade.owner.id && (
+            <>
+              <button
+                className="button button-primary"
+                disabled={busy}
+                onClick={() => decide('ACCEPTED')}
+              >
+                Accept
+              </button>
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => decide('DECLINED')}
+              >
+                Decline
+              </button>
+            </>
+          )}
+          {user.id === trade.requester.id && (
+            <button
+              className="button button-secondary"
+              disabled={busy}
+              onClick={() => decide('CANCELLED')}
+            >
+              Cancel request
+            </button>
+          )}
+        </div>
+      )}
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <p className="break-all text-xs text-muted">
+          Request ID · <span className="select-all">{trade.id}</span>
+        </p>
+        <Link
+          className="button button-primary"
+          to={'/trades/' + encodeURIComponent(trade.id) + '/chat'}
+        >
+          Open trade chat
+        </Link>
+      </div>
+    </article>
+  );
+}
+
+function Field({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0 space-y-1">
+      <dt className="text-sm text-muted">{label}</dt>
+      <dd className="break-words font-medium">{children}</dd>
+    </div>
+  );
+}

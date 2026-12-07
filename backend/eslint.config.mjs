@@ -4,6 +4,7 @@
 const STRICT = false;
 const level = (rule) => (STRICT ? 'error' : rule);
 
+import globals from 'globals';
 import js from '@eslint/js';
 import tseslint from 'typescript-eslint';
 import prettier from 'eslint-config-prettier';
@@ -20,6 +21,7 @@ export default [
   // Base JS rules
   // -----------------------------
   js.configs.recommended,
+  { files: ['scripts/*.cjs'], languageOptions: { globals: globals.node } },
 
   // -----------------------------
   // TypeScript rules
@@ -30,6 +32,7 @@ export default [
   // Disable formatting conflicts (Prettier)
   // -----------------------------
   prettier,
+  { files: ['scripts/*.cjs'], rules: { '@typescript-eslint/no-require-imports': 'off' } },
 
   // -----------------------------
   // Backend rules (Node / NestJS)

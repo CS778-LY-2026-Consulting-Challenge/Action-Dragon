@@ -1,0 +1,69 @@
+import { request } from './client';
+import type { Page } from '../types/api';
+
+export type Direction = 'incoming' | 'outgoing';
+
+export interface TradeRequest {
+  id: string;
+  cardName: string;
+  quantity: number;
+  requester: { displayName: string };
+  owner: { displayName: string };
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED' | 'CANCELLED';
+  createdAt: string;
+}
+
+export interface TradeDetails extends TradeRequest {
+  owner: { id: string; displayName: string };
+  requester: { id: string; displayName: string };
+  venue: { id: string; name: string } | null;
+  respondedAt: string | null;
+  completedAt: string | null;
+}
+
+export function getTradeRequest(id: string, signal: AbortSignal) {
+  return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), { signal });
+}
+
+export function listTradeRequests(
+  direction: Direction,
+  cursor: string | null,
+  signal: AbortSignal,
+) {
+  const query = new URLSearchParams({ direction });
+  if (cursor) query.set('cursor', cursor);
+  return request<Page<TradeRequest>>('/trades/requests?' + query, { signal });
+}
+
+export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+
+export function decideTrade(id: string, status: Decision) {
+  return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+}
+
+export function requestTrade(itemId: string) {
+  return request<TradeDetails>('/trades/requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ itemId }),
+  });
+}
+
+export interface Match {
+  itemId: string;
+  cardId: string;
+  cardName?: string;
+  owner: TradeDetails['owner'];
+  areaName: string;
+  distanceBand: string;
+  tradeQuantity: number;
+}
+
+export function listMatches(cursor: string | null, signal: AbortSignal) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
+  return request<Page<Match>>('/trades/matches' + query, { signal });
+}

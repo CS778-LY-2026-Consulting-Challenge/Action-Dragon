@@ -1,34 +1,48 @@
-name: Project checks
-
-on: pull_request
-
+name: Team foundation
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+  push:
+    branches: ['**']
 permissions:
   contents: read
-
 jobs:
-  check:
-    name: Check ${{ matrix.app }}
+  verify:
     runs-on: ubuntu-latest
-    strategy:
-      # Report both results even when one app fails.
-      fail-fast: false
-      matrix:
-        app: [frontend, backend]
-    defaults:
-      run:
-        working-directory: ${{ matrix.app }}
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: action_dragon_test
+          POSTGRES_PASSWORD: ${{ github.run_id }}
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    env:
+      NODE_ENV: test
+      DATABASE_URL: postgresql://postgres:${{ github.run_id }}@localhost:5432/action_dragon_test?schema=public
+      HUSKY: '0'
     steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
           cache: npm
-          cache-dependency-path: ${{ matrix.app }}/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            backend/package-lock.json
+            frontend/package-lock.json
       - run: npm ci
-      - run: npm run format:check
+      - run: npm ci --prefix frontend
+      - run: npm ci --prefix backend
+      - run: npm run db:validate
+      - run: npm run db:generate
       - run: npm run lint
-      - run: npm test -- --runInBand
-        if: matrix.app == 'backend'
+      - run: npm run format:check
+      - run: npm run typecheck
       - run: npm run build
+      - run: npm run db:init
+      - run: npm run db:seed
+      - run: npm run db:test

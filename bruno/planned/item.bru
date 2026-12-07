@@ -1,0 +1,17 @@
+meta {
+  name: [Planned - unimplemented] item
+  type: http
+  seq: 16
+}
+
+get {
+  url: {{baseUrl}}/items/{{itemId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Proposed success contract", function () {
+    expect(res.getStatus()).to.equal(200);
+  });
+}
