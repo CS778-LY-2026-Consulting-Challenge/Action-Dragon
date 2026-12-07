@@ -19,6 +19,7 @@
     "test:cards": "jest --roots ../test --runTestsByPath test/cards.http.spec.ts --runInBand",
     "test:auth": "jest --roots ../test --runTestsByPath test/auth.http.spec.ts --runInBand",
     "test:import": "jest --roots ../test --runTestsByPath test/import.http.spec.ts --runInBand",
+    "test:items": "jest --roots ../test --runTestsByPath test/items.http.spec.ts --runInBand",
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "db:validate": "prisma validate",

@@ -56,7 +56,7 @@ export class ItemsController {
 
   @Patch(':id')
   update(
-    @CurrentUser('UserId') userId: string,
+    @CurrentUser('userId') userId: string,
     @Body() dto: UpdateItemDto,
     @Param('id', ParseUUIDPipe) id: string,
   ) {
