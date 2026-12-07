@@ -88,3 +88,31 @@ export interface CollectionItem {
   createdAt: string;
   card: CardPrinting;
 }
+
+/**
+ * One line of POST /api/import/decklist/preview. Matched lines have an
+ * oracleId (and a cardId for a specific printing) and reason null. Lines that
+ * could not be read have quantity and name null.
+ */
+export interface DecklistPreviewLine {
+  /** 1-based line number in the pasted text. */
+  line: number;
+  quantity: number | null;
+  /** The catalogue name when matched, otherwise the name as written. */
+  name: string | null;
+  section: 'main' | 'sideboard' | 'commander' | 'companion' | 'maybeboard' | null;
+  oracleId: string | null;
+  /** null = any printing. */
+  cardId: string | null;
+  setCode: string | null;
+  setName: string | null;
+  collectorNumber: string | null;
+  imageUrl: string | null;
+  reason: string | null;
+}
+
+/** POST /api/import/decklist: copies added to the wishlist, and the lines left out. */
+export interface DecklistImportResult {
+  addedCount: number;
+  skipped: { line: number; reason: string }[];
+}
