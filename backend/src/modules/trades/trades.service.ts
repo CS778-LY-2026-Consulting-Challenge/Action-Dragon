@@ -39,12 +39,14 @@ function tradeView(
 ) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
   const viewerCompletedAt = confirmation ?? trade.completedAt;
+  const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
     cardName: item.card.name,
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
-    canSelectVenue: trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt,
+    canSelectVenue: beforeReceipt,
+    canCancel: beforeReceipt || (trade.status === 'PENDING' && userId === trade.requester.id),
   };
 }
 

@@ -179,13 +179,26 @@ function Details({ id }: { id: string }) {
         (waitingForPartner ? (
           <p role="status">Waiting for the other player to confirm.</p>
         ) : (
-          <button
-            className="button button-primary"
-            disabled={busy}
-            onClick={() => save({ status: 'COMPLETED' })}
-          >
-            {pendingChange && 'status' in pendingChange ? 'Confirming…' : 'Received'}
-          </button>
+          <div className="flex flex-wrap gap-3" aria-busy={busy}>
+            <button
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => save({ status: 'COMPLETED' })}
+            >
+              {pendingChange && 'status' in pendingChange && pendingChange.status === 'COMPLETED'
+                ? 'Confirming…'
+                : 'Received'}
+            </button>
+            {trade.canCancel && (
+              <button
+                className="button button-secondary"
+                disabled={busy}
+                onClick={() => save({ status: 'CANCELLED' })}
+              >
+                Cancel trade
+              </button>
+            )}
+          </div>
         ))}
       {trade.status === 'PENDING' && user && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
@@ -207,7 +220,7 @@ function Details({ id }: { id: string }) {
               </button>
             </>
           )}
-          {user.id === trade.requester.id && (
+          {trade.canCancel && (
             <button
               className="button button-secondary"
               disabled={busy}

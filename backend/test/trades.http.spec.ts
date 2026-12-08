@@ -239,7 +239,7 @@ describe('/api/trades/requests', () => {
     const { id } = body.data;
     for (const participant of [ownerId, requesterId]) {
       const result = await detail(id, participant).expect(200);
-      expect(result.body.data).toEqual(body.data);
+      expect(result.body.data).toEqual({ ...body.data, canCancel: participant === requesterId });
     }
     const hidden = await detail(id, otherRequesterId).expect(404);
     const missing = await detail(randomUUID(), ownerId).expect(404);
@@ -434,6 +434,7 @@ describe('/api/trades/requests', () => {
           id,
           status: 'ACCEPTED',
           viewerStatus: actor === first ? 'COMPLETED' : 'ACCEPTED',
+          canCancel: false,
           viewerCompletedAt: actor === first ? confirmed.viewerCompletedAt : null,
         };
         expect(detail.body.data).toMatchObject(expected);
@@ -546,13 +547,14 @@ describe('/api/trades/requests', () => {
     async (role) => {
       const itemId = (await item()).id;
       const id = await pending(itemId);
-      await patch(id, 'ACCEPTED', ownerId).expect(200);
+      expect((await patch(id, 'ACCEPTED', ownerId).expect(200)).body.data.canCancel).toBe(true);
       await patch(id, 'CANCELLED', otherRequesterId).expect(404);
       const cancelled = (
         await patch(id, 'CANCELLED', role === 'owner' ? ownerId : requesterId).expect(200)
       ).body.data;
       expect(cancelled).toMatchObject({
         status: 'CANCELLED',
+        canCancel: false,
         respondedAt: expect.any(String),
         completedAt: null,
       });

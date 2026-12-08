@@ -17,6 +17,7 @@ export interface TradeDetails extends TradeRequest {
   viewerStatus: TradeRequest['status'];
   viewerCompletedAt: string | null;
   canSelectVenue: boolean;
+  canCancel: boolean;
   owner: { id: string; displayName: string };
   requester: { id: string; displayName: string };
   venue: { id: string; name: string; address: string } | null;

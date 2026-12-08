@@ -121,7 +121,7 @@ PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临�
 | Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。                    |
 | Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                                        |
 | Import                      | addedCount 为加入心愿单的总张数，rows 为新建（new）或累加（merged）的心愿单行及其行号、本次张数和导入后张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因与建议卡名，字段见“卡组导入”。 |
-| Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户；venue 为 {id,name,address} 或 null，canSelectVenue 表示当前可选地点，响应与完成时间可空。cardName 来自 item.card.name。                            |
+| Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户。venue 为 {id,name,address} 或 null。canSelectVenue、canCancel 为当前用户的选点和取消权限。响应与完成时间可空。cardName 来自 item.card.name。       |
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                                           |
 
 ## Integration Issues
