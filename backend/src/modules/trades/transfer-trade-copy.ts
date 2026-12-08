@@ -20,7 +20,22 @@ async function receivingCollection(tx: Prisma.TransactionClient, userId: string)
   return created.id;
 }
 
-export async function transferTradeCopy(tx: Prisma.TransactionClient, trade: SingleCardTrade) {
+// Both callers already hold the source item lock until their transaction commits.
+export async function assertRequestedCard(tx: Prisma.TransactionClient, tradeId: string) {
+  const matches = await tx.$queryRaw<{ id: string }[]>`
+    SELECT t.id FROM trade_requests t JOIN items i ON i.id = t.item_id
+    WHERE t.id = ${tradeId}::uuid AND (i.card_id, i.finish, i.condition, i.language)
+      IS NOT DISTINCT FROM (t.requested_card_id, t.requested_finish, t.requested_condition, t.requested_language)
+  `;
+  if (!matches.length)
+    throw new ConflictException('The offered card has changed since this request was created');
+}
+
+export async function transferTradeCopy(
+  tx: Prisma.TransactionClient,
+  tradeId: string,
+  trade: SingleCardTrade,
+) {
   // Reciprocal trades must take inventory locks in the same order. This also
   // serializes the first collection creation for a player receiving two cards.
   await tx.$queryRaw`
@@ -34,6 +49,7 @@ export async function transferTradeCopy(tx: Prisma.TransactionClient, trade: Sin
     FOR NO KEY UPDATE OF i FOR SHARE OF c
   `;
   if (!source) throw new ConflictException('The offered copy is no longer available');
+  await assertRequestedCard(tx, tradeId);
   const collectionId = await receivingCollection(tx, trade.requesterId);
   const credited = await tx.$executeRaw`
     INSERT INTO items (collection_id, card_id, finish, condition, language, printing_confirmed, quantity)

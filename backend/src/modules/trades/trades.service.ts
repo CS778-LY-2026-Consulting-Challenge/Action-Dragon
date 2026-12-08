@@ -9,7 +9,7 @@ import {
 import { Prisma, TradeStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
-import { transferTradeCopy } from './transfer-trade-copy';
+import { assertRequestedCard, transferTradeCopy } from './transfer-trade-copy';
 
 import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
 
@@ -20,7 +20,7 @@ const tradeSelect = {
   requester: { select: publicUser },
   owner: { select: publicUser },
   itemId: true,
-  item: { select: { card: { select: { name: true } } } },
+  cardName: true,
   quantity: true,
   status: true,
   venue: { select: { id: true, name: true, address: true } },
@@ -33,16 +33,12 @@ const tradeSelect = {
 
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
-function tradeView(
-  { item, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
-  userId: string,
-) {
+function tradeView({ requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow, userId: string) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
   const viewerCompletedAt = confirmation ?? trade.completedAt;
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
-    cardName: item.card.name,
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
     canSelectVenue: beforeReceipt,
@@ -187,7 +183,7 @@ export class TradesService {
           ) {
             data = owner ? { ownerCompletedAt: now } : { requesterCompletedAt: now };
             if (owner ? trade.requesterCompletedAt : trade.ownerCompletedAt) {
-              await transferTradeCopy(tx, trade);
+              await transferTradeCopy(tx, tradeId, trade);
               data.status = 'COMPLETED';
               data.completedAt = now;
             }
@@ -201,8 +197,10 @@ export class TradesService {
             throw new ConflictException('Request is no longer pending');
           const actor = status === 'CANCELLED' ? trade.requesterId : trade.ownerId;
           if (id !== actor) throw new ForbiddenException('You cannot perform this action');
-          if (status === 'ACCEPTED')
+          if (status === 'ACCEPTED') {
             await this.availableItem(tx, trade.itemId, trade.requesterId, id);
+            await assertRequestedCard(tx, tradeId);
+          }
           data = { status, respondedAt: status === 'CANCELLED' ? null : now };
         }
         const args = { where: { id: tradeId }, select: tradeSelect };

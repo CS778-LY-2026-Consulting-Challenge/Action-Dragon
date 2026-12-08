@@ -196,6 +196,12 @@ model TradeRequest {
   requesterId          String      @map("requester_id") @db.Uuid
   ownerId              String      @map("owner_id") @db.Uuid
   itemId               String      @map("item_id") @db.Uuid
+  /// Captured by the insert trigger for every request, including SQL and seed inserts.
+  cardName             String      @default(dbgenerated()) @map("requested_card_name") @db.Text
+  requestedCardId      String      @default(dbgenerated()) @map("requested_card_id") @db.Uuid
+  requestedFinish      Finish      @default(dbgenerated()) @map("requested_finish")
+  requestedCondition   Condition   @default(dbgenerated()) @map("requested_condition")
+  requestedLanguage    String?     @map("requested_language") @db.VarChar(16)
   quantity             Int         @default(1)
   status               TradeStatus @default(PENDING)
   venueId              String?     @map("venue_id") @db.Uuid

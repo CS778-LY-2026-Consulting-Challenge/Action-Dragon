@@ -18,6 +18,7 @@ describe('/api/trades/requests', () => {
   const requesterCollectionId = randomUUID();
   const collections: string[] = [requesterCollectionId];
   const cardId = randomUUID();
+  const replacementCardId = randomUUID();
   const venueAreaId = randomUUID();
   const venues = [randomUUID(), randomUUID(), randomUUID()];
   let app: INestApplication;
@@ -102,7 +103,7 @@ describe('/api/trades/requests', () => {
           db.area.deleteMany({ where: { id: venueAreaId } }),
           db.item.deleteMany({ where: { collectionId: { in: collections } } }),
           db.collection.deleteMany({ where: { id: { in: collections } } }),
-          db.cardCatalog.deleteMany({ where: { id: cardId } }),
+          db.cardCatalog.deleteMany({ where: { id: { in: [cardId, replacementCardId] } } }),
           db.user.deleteMany({ where: { id: { in: [requesterId, otherRequesterId, ownerId] } } }),
         ]);
     } finally {
@@ -382,6 +383,69 @@ describe('/api/trades/requests', () => {
     await patch(trade, 'ACCEPTED', ownerId).expect(404);
     await patch(trade, 'CANCELLED', requesterId).expect(200);
   });
+
+  it('pins the requested printing through acceptance, settlement and later inventory edits', async () => {
+    await db.cardCatalog.create({
+      data: {
+        id: replacementCardId,
+        name: 'Replacement',
+        oracleId: randomUUID(),
+        setCode: 'test',
+        collectorNumber: '2',
+      },
+    });
+    const source = await item();
+    const edit = (changes: object) =>
+      request(app.getHttpServer())
+        .patch('/api/items/' + source.id)
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: ownerId }))
+        .send(changes)
+        .expect(200);
+    await edit({ quantity: 2 });
+    const id = await pending(source.id);
+    const detail = () =>
+      request(app.getHttpServer())
+        .get('/api/trades/requests/' + id)
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .expect(200);
+    await edit({ cardId: replacementCardId });
+    await patch(id, 'ACCEPTED', ownerId).expect(409);
+    expect((await detail()).body.data).toMatchObject({
+      cardName: 'Trade test card',
+      status: 'PENDING',
+    });
+
+    await edit({ cardId });
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await patch(id, 'COMPLETED', ownerId).expect(200);
+    // Simulate a stock correction outside the normal item API after the first confirmation.
+    await db.item.update({ where: { id: source.id }, data: { language: 'ja' } });
+    await patch(id, 'COMPLETED', requesterId).expect(409);
+    expect((await detail()).body.data).toMatchObject({
+      status: 'ACCEPTED',
+      viewerCompletedAt: null,
+    });
+    await db.item.update({ where: { id: source.id }, data: { language: null } });
+    await patch(id, 'COMPLETED', requesterId).expect(200);
+
+    await edit({ cardId: replacementCardId });
+    const history = { id, cardName: 'Trade test card', status: 'COMPLETED' };
+    expect((await detail()).body.data).toMatchObject(history);
+    expect(
+      (await list(ownerId, { direction: 'incoming' }).expect(200)).body.data.items,
+    ).toContainEqual(expect.objectContaining(history));
+  });
+
+  it.each([{ finish: 'FOIL' }, { condition: 'LP' }, { language: 'fr' }] as const)(
+    'rejects a changed copy at acceptance (%j)',
+    async (change) => {
+      const source = await item();
+      const id = await pending(source.id);
+      await db.item.update({ where: { id: source.id }, data: change });
+      await patch(id, 'ACCEPTED', ownerId).expect(409);
+      await patch(id, 'CANCELLED', requesterId).expect(200);
+    },
+  );
 
   it('allows only one acceptance for the last copy', async () => {
     const { id } = await item();
