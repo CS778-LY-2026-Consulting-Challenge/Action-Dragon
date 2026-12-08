@@ -371,6 +371,23 @@ describe('/api/trades/requests', () => {
         .query(query);
     const page = async (query: Record<string, string | number> = {}) =>
       (await matches(query).expect(200)).body.data;
+    const counts = (query: Record<string, string | number> = {}) =>
+      request(app.getHttpServer())
+        .get('/api/trades/matches/counts')
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .query(query);
+    const countsOf = async (query: Record<string, string | number> = {}) =>
+      (await counts(query).expect(200)).body.data.counts;
+    // Each badge must equal the length of the list it opens.
+    const expectCountsMatchList = async (query: Record<string, string | number> = {}) => {
+      const expected: Record<string, number> = {};
+      for (const id of [wish, printing]) {
+        const { items } = await page({ ...query, wishlistItemId: id });
+        if (items.length) expected[id] = items.length;
+      }
+      expect(await countsOf(query)).toEqual(expected);
+      return expected;
+    };
     const enable = (id: string, area: string) =>
       db.user.update({
         where: { id },
@@ -381,6 +398,10 @@ describe('/api/trades/requests', () => {
     await matches().expect(403);
     await matches({ radiusKm: 101 }).expect(400);
     await matches({ cursor: 'invalid' }).expect(400);
+    await request(app.getHttpServer()).get('/api/trades/matches/counts').expect(401);
+    await counts().expect(403);
+    await counts({ radiusKm: 0 }).expect(400);
+    await counts({ limit: 5 }).expect(400);
     try {
       await db.area.createMany({
         data: [areaId, far].map((id, n) => ({
@@ -402,10 +423,23 @@ describe('/api/trades/requests', () => {
         ],
       });
       expect((await page()).items).toEqual([]);
+      expect(
+        await counts()
+          .expect(200)
+          .then((r) => r.body.data),
+      ).toEqual({
+        radiusKm: 25,
+        counts: {},
+      });
       await enable(ownerId, far);
       expect((await page()).items).toEqual([]);
+      expect(await countsOf()).toEqual({});
       expect((await page({ radiusKm: 80 })).items.length).toBeGreaterThan(0);
+      const far80 = await expectCountsMatchList({ radiusKm: 80 });
+      expect(far80[wish]).toBeGreaterThan(0);
       await enable(ownerId, areaId);
+      const near = await expectCountsMatchList();
+      expect(near).toEqual(far80);
       expect((await page({ wishlistItemId: randomUUID() })).items).toEqual([]);
       const all = (await page()).items;
       const ids = all.map((m: { itemId: string }) => m.itemId);
@@ -445,8 +479,14 @@ describe('/api/trades/requests', () => {
       expect((await page()).items).not.toContainEqual(
         expect.objectContaining({ itemId: first.id }),
       );
+      // first's only copy is now promised, so both wishlist rows lose that match.
+      expect(await expectCountsMatchList()).toEqual({
+        [wish]: near[wish] - 1,
+        [printing]: near[printing] - 1,
+      });
       await db.user.updateMany({ where: { id: ownerId }, data: { locationOptIn: false } });
       expect((await page()).items).toEqual([]);
+      expect(await countsOf()).toEqual({});
     } finally {
       await db.$transaction([
         db.wishlistItem.deleteMany({ where: { id: { in: [wish, printing] } } }),
