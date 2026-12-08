@@ -91,6 +91,10 @@ const bannerTones = {
   warn: { box: 'border-[rgba(250,204,21,.3)] bg-[rgba(250,204,21,.08)]', icon: 'text-[#facc15]' },
   info: { box: 'border-[rgba(90,174,255,.28)] bg-[rgba(90,174,255,.08)]', icon: 'text-[#7cc0ff]' },
   error: { box: 'border-[rgba(255,107,122,.3)] bg-[rgba(255,107,122,.08)]', icon: 'text-danger' },
+  success: {
+    box: 'border-[rgba(74,222,128,.25)] bg-[rgba(34,197,94,.09)]',
+    icon: 'text-emerald-300',
+  },
 };
 
 export function Banner({
@@ -100,7 +104,7 @@ export function Banner({
   tone: keyof typeof bannerTones;
   children: ReactNode;
 }) {
-  const icon: IconName = tone === 'info' ? 'info' : 'alert';
+  const icon: IconName = tone === 'info' ? 'info' : tone === 'success' ? 'checkCircle' : 'alert';
   return (
     <div
       className={`flex items-start gap-3 rounded-2xl border px-4 py-3 text-sm ${bannerTones[tone].box}`}

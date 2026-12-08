@@ -36,14 +36,28 @@ export function lineText(text: string, line: number) {
   return (splitLines(text)[line - 1] ?? '').trim();
 }
 
-/** Character offsets of a 1-based line, for selecting it in the textarea. */
-export function lineRange(text: string, line: number) {
-  const lines = splitLines(text);
-  let start = 0;
-  for (let i = 0; i < line - 1 && i < lines.length; i += 1) {
-    start += lines[i].length + 1;
-  }
-  return { start, end: start + (lines[line - 1]?.length ?? 0) };
+/**
+ * The text with one 1-based line replaced. Every other line, and so every line
+ * number, stays the same; an empty replacement leaves a blank line, which the
+ * server ignores.
+ */
+export function replaceLine(text: string, line: number, replacement: string) {
+  // Splitting on a captured group keeps the line breaks at the odd indexes.
+  const parts = text.split(/(\r\n|\r|\n)/);
+  const index = (line - 1) * 2;
+  if (line < 1 || index >= parts.length) return text;
+  parts[index] = replacement;
+  return parts.join('');
+}
+
+/**
+ * "4 Lightning Bolt": a line's quantity with another card name and no set
+ * code, so it imports as any printing. An MTGO "SB:" prefix is kept, so the
+ * line stays in the sideboard.
+ */
+export function rewriteLine(raw: string, quantity: number | null, name: string) {
+  const sideboard = /^\s*SB:/i.test(raw) ? 'SB: ' : '';
+  return `${sideboard}${quantity ?? 1} ${name}`;
 }
 
 function splitLines(text: string) {
