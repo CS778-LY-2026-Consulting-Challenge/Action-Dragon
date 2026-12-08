@@ -5,10 +5,23 @@ import { importDecklist, previewDecklist } from '../../api/import';
 import { Icon } from '../../components/Icons';
 import type { DecklistImportResult, DecklistPreviewLine } from '../../types/api';
 import { DestinationStep } from './DestinationStep';
-import { EXAMPLE_DECKLIST, countDecklist, lineRange, plural } from './decklistText';
+import {
+  EXAMPLE_DECKLIST,
+  countDecklist,
+  lineText,
+  plural,
+  replaceLine,
+  rewriteLine,
+} from './decklistText';
 import { ActionBar, Banner, ImportStepper, StepHeading } from './ImportParts';
 import { ResultStep } from './ResultStep';
-import { ReviewStep } from './ReviewStep';
+import {
+  ReviewStep,
+  type FixProblem,
+  type LineChange,
+  type LineFix,
+  type LineOutcome,
+} from './ReviewStep';
 
 /** Same limit as the server (ImportDecklistDto). */
 const MAX_LENGTH = 20000;
@@ -45,44 +58,56 @@ export function ImportPage() {
   const [lines, setLines] = useState<DecklistPreviewLine[]>([]);
   const [problem, setProblem] = useState<{ message: string; signedOut: boolean } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
+  // Changes made on the review step, by line number (see ReviewStep).
+  const [fixes, setFixes] = useState<Record<number, LineFix>>({});
+  const [skippedLines, setSkippedLines] = useState<Record<number, string>>({});
+  const [busyLine, setBusyLine] = useState<number | null>(null);
+  const [fixProblem, setFixProblem] = useState<FixProblem | null>(null);
+  const [announcement, setAnnouncement] = useState('');
   const previewAbort = useRef<AbortController | null>(null);
+  const fixAbort = useRef<AbortController | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const firstRender = useRef(true);
-  // Set by "Edit line": the line to select once the paste step is back.
-  const pendingLine = useRef<number | null>(null);
   const countId = useId();
 
   const counts = useMemo(() => countDecklist(text), [text]);
   const matched = useMemo(() => lines.filter((l) => l.oracleId && !l.reason), [lines]);
   const matchedCards = matched.reduce((sum, l) => sum + (l.quantity ?? 0), 0);
 
-  // Move focus to the new step's heading, so keyboard and screen reader users start
-  // there; after "Edit line", select that line in the box instead.
+  // Move focus to the new step's heading, so keyboard and screen reader users start there.
   useEffect(() => {
     if (firstRender.current) {
       firstRender.current = false;
       return;
     }
-    const line = pendingLine.current;
-    pendingLine.current = null;
-    const box = textareaRef.current;
-    if (stage.step === 'paste' && line !== null && box) {
-      const { start, end } = lineRange(box.value, line);
-      box.focus();
-      box.setSelectionRange(start, end);
-      return;
-    }
     headingRef.current?.focus();
   }, [stage.step]);
 
-  useEffect(() => () => previewAbort.current?.abort(), []);
+  useEffect(
+    () => () => {
+      previewAbort.current?.abort();
+      fixAbort.current?.abort();
+    },
+    [],
+  );
+
+  /** Forgets the review step's changes; a new preview may number the lines differently. */
+  function resetReview() {
+    fixAbort.current?.abort();
+    setFixes({});
+    setSkippedLines({});
+    setBusyLine(null);
+    setFixProblem(null);
+    setAnnouncement('');
+  }
 
   async function preview() {
     previewAbort.current?.abort();
     const controller = new AbortController();
     previewAbort.current = controller;
     setProblem(null);
+    resetReview();
     setStage({ step: 'checking' });
     try {
       const result = await previewDecklist(text, controller.signal);
@@ -111,9 +136,79 @@ export function ImportPage() {
     }
   }
 
-  function editLine(line: number) {
-    pendingLine.current = line;
-    setStage({ step: 'paste' });
+  /**
+   * Fixes, skips or restores one line on the review step: rewrites that line of
+   * the previewed text and previews the whole list again, so the server stays
+   * the only judge of a match and the import sends exactly what was reviewed.
+   * Line numbers never change, because a line is replaced, never removed.
+   */
+  async function changeLine(line: number, change: LineChange): Promise<LineOutcome> {
+    const current = lineText(previewedText, line);
+    const quantity = lines.find((l) => l.line === line)?.quantity ?? null;
+    const replacement =
+      change.kind === 'use' || change.kind === 'pick'
+        ? rewriteLine(current, quantity, change.name)
+        : change.kind === 'edit'
+          ? change.text.trim()
+          : change.kind === 'undo'
+            ? (skippedLines[line] ?? '')
+            : '';
+    const nextText = replaceLine(previewedText, line, replacement);
+
+    fixAbort.current?.abort();
+    const controller = new AbortController();
+    fixAbort.current = controller;
+    setBusyLine(line);
+    setFixProblem(null);
+    try {
+      const result = await previewDecklist(nextText, controller.signal);
+      const after = result.lines.find((l) => l.line === line);
+
+      // A fix that doesn't make the line match changes nothing: the line keeps its
+      // text and its suggestion, and the row says why.
+      if (after?.reason && change.kind !== 'undo') {
+        setFixProblem({ line, message: after.reason, signedOut: false, unmatched: true });
+        return 'unresolved';
+      }
+
+      setLines(result.lines);
+      setPreviewedText(nextText);
+      setText(nextText);
+
+      if (change.kind === 'undo') {
+        setSkippedLines((all) => withoutLine(all, line));
+        setAnnouncement(
+          `Line ${line} restored.${after?.reason ? ' It still needs attention.' : ''}`,
+        );
+        return !after ? 'removed' : after.reason ? 'unresolved' : 'matched';
+      }
+      if (!after) {
+        // Skipped, or edited into a blank line or a comment: keep the old text for Undo.
+        setSkippedLines((all) => ({ ...all, [line]: current }));
+        setAnnouncement(`Line ${line} skipped. It won’t be imported.`);
+        return 'removed';
+      }
+
+      const note =
+        change.kind === 'use'
+          ? `fixed to ${change.name}`
+          : change.kind === 'pick'
+            ? `picked ${change.name}`
+            : `edited to ${replacement}`;
+      // A line fixed twice still shows what was first pasted.
+      setFixes((all) => ({ ...all, [line]: { original: all[line]?.original ?? current, note } }));
+      setAnnouncement(`Line ${line} now matches ${after.name}.`);
+      return 'matched';
+    } catch (error) {
+      if (controller.signal.aborted) return 'failed';
+      setFixProblem({ line, ...describe(error, `We couldn’t check line ${line}. Try again.`) });
+      return 'failed';
+    } finally {
+      if (fixAbort.current === controller) {
+        fixAbort.current = null;
+        setBusyLine(null);
+      }
+    }
   }
 
   function startOver(nextText = '') {
@@ -121,6 +216,7 @@ export function ImportPage() {
     setLines([]);
     setPreviewedText('');
     setProblem(null);
+    resetReview();
     setStage({ step: 'paste' });
   }
 
@@ -270,9 +366,17 @@ export function ImportPage() {
           headingRef={headingRef}
           lines={lines}
           text={previewedText}
-          onBack={() => setStage({ step: 'paste' })}
+          fixes={fixes}
+          skipped={skippedLines}
+          busyLine={busyLine}
+          problem={fixProblem}
+          announcement={announcement}
+          onBack={() => {
+            fixAbort.current?.abort();
+            setStage({ step: 'paste' });
+          }}
           onContinue={() => setStage({ step: 'destination' })}
-          onEditLine={editLine}
+          onChange={changeLine}
         />
       )}
 
@@ -280,6 +384,7 @@ export function ImportPage() {
         <DestinationStep
           headingRef={headingRef}
           lines={lines}
+          skipped={Object.keys(skippedLines).length}
           onBack={() => setStage({ step: 'review' })}
           onImport={() => void runImport()}
         />
@@ -380,6 +485,12 @@ function FormatHelp() {
       </p>
     </div>
   );
+}
+
+function withoutLine<T>(record: Record<number, T>, line: number) {
+  const next = { ...record };
+  delete next[line];
+  return next;
 }
 
 function describe(error: unknown, fallback: string) {

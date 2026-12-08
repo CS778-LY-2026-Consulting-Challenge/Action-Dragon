@@ -28,11 +28,26 @@ const cards: Record<string, CardMatch> = {
   opt: anyPrinting(OPT, 'Opt'),
 };
 
-/** Resolves by name from the table above; a set code picks the M10 Bolt. */
+/**
+ * Resolves by name from the table above; set code M10 picks the M10 Bolt and
+ * XYZ has no printings. suggest() knows one misspelling.
+ */
 function makeResolver() {
   return {
+    suggest: jest.fn(async (names: string[]) => {
+      const known = new Map([['lightening bolt', 'Lightning Bolt']]);
+      return new Map(
+        names.flatMap((n) => {
+          const suggestion = known.get(n.toLowerCase());
+          return suggestion ? [[n.toLowerCase(), suggestion] as const] : [];
+        }),
+      );
+    }),
     resolve: jest.fn(async (lines: ParsedDeckLine[]) =>
       lines.map((l): CardMatch => {
+        if (l.setCode === 'xyz') {
+          return { found: false, reason: `No printing of "${l.name}" in XYZ`, suggestion: l.name };
+        }
         if (l.setCode === 'm10') {
           return {
             found: true,
@@ -45,7 +60,13 @@ function makeResolver() {
             imageUrl: null,
           };
         }
-        return cards[l.name.toLowerCase()] ?? { found: false, reason: `No card named "${l.name}"` };
+        return (
+          cards[l.name.toLowerCase()] ?? {
+            found: false,
+            reason: `No card named "${l.name}"`,
+            unknownName: true,
+          }
+        );
       }),
     ),
   };
@@ -155,6 +176,8 @@ describe('ImportService', () => {
     expect(db.wishlistItem.createMany).toHaveBeenCalledWith({
       data: [{ userId: USER, oracleId: OPT, cardId: null, quantity: 1 }],
     });
+    // Suggestions are for the preview; the import does not look for them.
+    expect(resolver.suggest).not.toHaveBeenCalled();
   });
 
   it('writes nothing when no line can be imported', async () => {
@@ -221,6 +244,7 @@ describe('ImportService', () => {
           collectorNumber: null,
           imageUrl: 'https://cards.example/Lightning Bolt.jpg',
           reason: null,
+          suggestion: null,
         },
         {
           line: 3,
@@ -234,6 +258,7 @@ describe('ImportService', () => {
           collectorNumber: '146',
           imageUrl: null,
           reason: null,
+          suggestion: null,
         },
         {
           line: 4,
@@ -247,6 +272,7 @@ describe('ImportService', () => {
           collectorNumber: null,
           imageUrl: null,
           reason: 'Quantity must be between 1 and 99',
+          suggestion: null,
         },
         {
           line: 7,
@@ -260,10 +286,34 @@ describe('ImportService', () => {
           collectorNumber: null,
           imageUrl: null,
           reason: 'No card named "Nope"',
+          suggestion: null,
         },
       ]);
       expect(db.$transaction).not.toHaveBeenCalled();
       expect(db.wishlistItem.findMany).not.toHaveBeenCalled();
+    });
+
+    it('suggests a card for misspelt names and for printings that do not exist', async () => {
+      const text = ['4 Lightening Bolt', '1 Opt (XYZ)', '2 Nope', '1 Opt'].join(
+        String.fromCharCode(10),
+      );
+
+      const { lines } = await service.preview(USER, text);
+
+      expect(lines.map((l) => [l.line, l.reason !== null, l.suggestion])).toEqual([
+        [1, true, 'Lightning Bolt'],
+        [2, true, 'Opt'],
+        [3, true, null],
+        [4, false, null],
+      ]);
+      // One lookup for the names nobody has; the set miss already knows its card.
+      expect(resolver.suggest).toHaveBeenCalledTimes(1);
+      expect(resolver.suggest).toHaveBeenCalledWith(['Lightening Bolt', 'Nope']);
+    });
+
+    it('does not look for suggestions when every name is known', async () => {
+      await service.preview(USER, '1 Opt');
+      expect(resolver.suggest).not.toHaveBeenCalled();
     });
 
     it('applies the same line limit and sign-in check as the import', async () => {

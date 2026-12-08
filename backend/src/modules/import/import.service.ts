@@ -43,6 +43,12 @@ export interface PreviewLine {
   collectorNumber: string | null;
   imageUrl: string | null;
   reason: string | null;
+  /**
+   * For an unmatched line, a card name that would match: the closest name to a
+   * misspelt one, or the card itself when its set has no such printing.
+   * Writing "quantity name" with it imports the line as any printing.
+   */
+  suggestion: string | null;
 }
 
 export interface DecklistPreview {
@@ -166,15 +172,24 @@ export class ImportService {
    * saving anything. Uses the same parser and matching as the import, so a
    * line matched here is matched the same way when imported. Only the 99-copy
    * wishlist limit is left to the import, because it depends on the wishlist
-   * at that moment.
+   * at that moment. Unmatched lines get a suggestion when a card is close.
    */
   async preview(subject: string, text: string): Promise<DecklistPreview> {
     databaseUserId(subject);
     const { parsed, matches } = await this.match(text);
 
+    const unknown = parsed.cards.filter((_, i) => {
+      const match = matches[i];
+      return !match.found && match.unknownName;
+    });
+    const suggestions =
+      unknown.length > 0
+        ? await this.resolver.suggest(unknown.map((card) => card.name))
+        : new Map<string, string>();
+
     const lines: PreviewLine[] = [
       ...parsed.skipped.map((s) => ({ ...EMPTY_LINE, line: s.line, reason: s.reason })),
-      ...parsed.cards.map((card, i) => previewLine(card, matches[i])),
+      ...parsed.cards.map((card, i) => previewLine(card, matches[i], suggestions)),
     ];
     lines.sort((a, b) => a.line - b.line);
     return { lines };
@@ -202,12 +217,23 @@ const EMPTY_LINE: PreviewLine = {
   collectorNumber: null,
   imageUrl: null,
   reason: null,
+  suggestion: null,
 };
 
-function previewLine(card: ParsedDeckLine, match: CardMatch): PreviewLine {
+function previewLine(
+  card: ParsedDeckLine,
+  match: CardMatch,
+  suggestions: Map<string, string>,
+): PreviewLine {
   const read = { line: card.line, quantity: card.quantity, section: card.section };
   if (!match.found) {
-    return { ...EMPTY_LINE, ...read, name: card.name, reason: match.reason };
+    return {
+      ...EMPTY_LINE,
+      ...read,
+      name: card.name,
+      reason: match.reason,
+      suggestion: match.suggestion ?? suggestions.get(card.name.toLowerCase()) ?? null,
+    };
   }
   return {
     ...read,
@@ -219,5 +245,6 @@ function previewLine(card: ParsedDeckLine, match: CardMatch): PreviewLine {
     collectorNumber: match.collectorNumber,
     imageUrl: match.imageUrl,
     reason: null,
+    suggestion: null,
   };
 }

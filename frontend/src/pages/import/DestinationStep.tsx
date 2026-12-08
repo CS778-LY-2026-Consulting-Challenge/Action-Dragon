@@ -12,11 +12,14 @@ import { ActionBar, Banner, PrintingTag, StepHeading } from './ImportParts';
 export function DestinationStep({
   headingRef,
   lines,
+  skipped,
   onBack,
   onImport,
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
   lines: DecklistPreviewLine[];
+  /** Lines skipped on the review step; they are no longer in `lines`. */
+  skipped: number;
   onBack: () => void;
   onImport: () => void;
 }) {
@@ -89,8 +92,13 @@ export function DestinationStep({
           <Row term="Matched lines">{matched.length}</Row>
           <Row term="Total cards">{cards}</Row>
           <Row term="Unresolved">
-            {unresolved === 0 ? '0 (nothing skipped)' : `${unresolved} (won’t be imported)`}
+            {unresolved > 0
+              ? `${unresolved} (won’t be imported)`
+              : skipped > 0
+                ? '0'
+                : '0 (nothing skipped)'}
           </Row>
+          {skipped > 0 && <Row term="Skipped">{skipped} (won’t be imported)</Row>}
           <Row term="Destination">Wishlist</Row>
         </dl>
       </section>
