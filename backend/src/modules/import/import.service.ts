@@ -19,8 +19,33 @@ export const MAX_CARD_LINES = 250;
 export interface ImportResult {
   /** Copies added to the wishlist, across all imported lines. */
   addedCount: number;
+  /**
+   * The wishlist rows the import created or added to, in order of their first
+   * line. A card named on several lines (main deck and sideboard) is one row.
+   */
+  rows: ImportedRow[];
   /** Lines that were not imported, by 1-based line number, in line order. */
   skipped: SkippedDeckLine[];
+}
+
+/** One wishlist row an import created or added to. */
+export interface ImportedRow {
+  oracleId: string;
+  /** The printing, or null for any printing. */
+  cardId: string | null;
+  /** The catalogue name. */
+  name: string;
+  /**
+   * new: the card was not on the wishlist with this printing rule, so a row
+   * was created. merged: it was, and that row's quantity went up.
+   */
+  status: 'new' | 'merged';
+  /** The decklist lines added to this row, in line order. */
+  lines: number[];
+  /** Copies this import added to the row. */
+  added: number;
+  /** Copies on the row after the import. */
+  quantity: number;
 }
 
 /**
@@ -61,9 +86,28 @@ interface WishlistTotal {
   cardId: string | null;
   before: number;
   after: number;
+  /** The catalogue name, from the lines added to this row. */
+  name: string;
+  lines: number[];
 }
 
 const rowKey = (oracleId: string, cardId: string | null) => `${oracleId}:${cardId ?? 'any'}`;
+
+/** The rows a line was added to, in order of their first line. */
+function summarize(totals: WishlistTotal[]): ImportedRow[] {
+  return totals
+    .filter((t) => t.lines.length > 0)
+    .sort((a, b) => a.lines[0] - b.lines[0])
+    .map((t) => ({
+      oracleId: t.oracleId,
+      cardId: t.cardId,
+      name: t.name,
+      status: t.id === null ? 'new' : 'merged',
+      lines: t.lines,
+      added: t.after - t.before,
+      quantity: t.after,
+    }));
+}
 
 @Injectable()
 export class ImportService {
@@ -96,9 +140,10 @@ export class ImportService {
     });
 
     let addedCount = 0;
+    let imported: ImportedRow[] = [];
     if (wanted.length > 0) {
       try {
-        addedCount = await this.db.$transaction(async (tx) => {
+        ({ addedCount, imported } = await this.db.$transaction(async (tx) => {
           const existing = await tx.wishlistItem.findMany({
             where: { userId, oracleId: { in: [...new Set(wanted.map((w) => w.oracleId))] } },
             orderBy: { createdAt: 'asc' },
@@ -109,7 +154,13 @@ export class ImportService {
           for (const row of existing) {
             const key = rowKey(row.oracleId, row.cardId);
             if (!totals.has(key)) {
-              totals.set(key, { ...row, before: row.quantity, after: row.quantity });
+              totals.set(key, {
+                ...row,
+                before: row.quantity,
+                after: row.quantity,
+                name: '',
+                lines: [],
+              });
             }
           }
 
@@ -122,6 +173,8 @@ export class ImportService {
               cardId: w.cardId,
               before: 0,
               after: 0,
+              name: '',
+              lines: [],
             };
             if (total.after + w.quantity > MAX_WANTED) {
               skipped.push({
@@ -131,6 +184,8 @@ export class ImportService {
               continue;
             }
             total.after += w.quantity;
+            total.name = w.name;
+            total.lines.push(w.line);
             totals.set(key, total);
             added += w.quantity;
           }
@@ -152,8 +207,8 @@ export class ImportService {
               await tx.wishlistItem.update({ where: { id: r.id }, data: { quantity: r.after } });
             }
           }
-          return added;
-        });
+          return { addedCount: added, imported: summarize(rows) };
+        }));
       } catch (e) {
         // The session names a user that is not in the users table.
         if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2003') {
@@ -164,7 +219,7 @@ export class ImportService {
     }
 
     skipped.sort((a, b) => a.line - b.line);
-    return { addedCount, skipped };
+    return { addedCount, rows: imported, skipped };
   }
 
   /**
