@@ -1,0 +1,25 @@
+meta {
+  name: Select a meeting venue
+  type: http
+  seq: 92
+}
+
+patch {
+  url: {{baseUrl}}/trades/requests/{{acceptTradeId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "venueId": "{{venueId}}"
+  }
+}
+
+tests {
+  test("Venue is saved on the accepted request", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.venue.id).to.equal(bru.getEnvVar("venueId"));
+    expect(res.getBody().data.status).to.equal("ACCEPTED");
+  });
+}

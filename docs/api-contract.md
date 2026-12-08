@@ -42,12 +42,12 @@
 | Pony           | `POST /import/decklist/preview`      | 本人     | 已实现¹           | {text}，限制同导入                                                              | 200 {lines}，每行的匹配结果、原因或建议卡名，只读不写入            |
 | Pony           | `POST /import/decklist`              | 本人     | 已实现¹           | {text}，最多 20000 字符、250 行卡牌                                             | 200 {addedCount,rows,skipped:[{line,reason}]}，导入本人 Wishlist   |
 | Hardian        | `GET /areas`                         | 公开     | Planned           | city?, cursor?, limit?                                                          | 200 Page<Area>                                                     |
-| Huanyu         | `GET /venues`                        | 公开     | Planned           | areaId?, cursor?, limit?                                                        | 200 Page<Venue>，仅启用地点                                        |
+| Huanyu         | `GET /venues`                        | 公开     | 已实现¹           | areaId?, cursor?, limit?                                                        | 200 Page<Venue>，仅启用地点                                        |
 | Hardian / Nora | `GET /trades/matches`                | 本人     | 已实现¹           | wishlistItemId?, radiusKm?, cursor?, limit?                                     | 200 Page<Match>，区域授权和可交换库存                              |
 | Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹           | direction? (incoming/outgoing), status?, cursor?, limit?                        | 200 Page<Trade>                                                    |
 | Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹           | {itemId}                                                                        | 201 Trade，状态 PENDING、quantity=1、venue=null                    |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方 | Implemented¹      | Trade UUID                                                                      | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
-| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹           | status 必填，ACCEPTED / DECLINED / CANCELLED                                    | 200 Trade，地点变更待实现                                          |
+| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹           | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹           | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
 | Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方 | 已实现¹           | before?, limit?                                                                 | 200 Page<Message>，页内正序                                        |
 | Haixiang       | `POST /trades/requests/:id/messages` | 交易双方 | 已实现¹           | 仅 {content}                                                                    | 201 Message；仅 ACCEPTED 可发送为候选规则                          |
@@ -84,7 +84,9 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 `POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体只接受 `{itemId}`。成功返回 201，交易初始为 `PENDING`，数量为 1，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求每笔占用一张。HTTP 集成测试可在已配置本地数据库的 `backend/` 目录运行 `npm run test:trades`。
 
-目前只处理 PENDING。卡主可接受或拒绝，请求人可取消。角色不符返回 403，非参与者返回 404，状态冲突或库存不足返回 409。接受时在事务内锁定 item，核对归属、归档情况及剩余可交易数量。每笔 ACCEPTED 占用一张，PENDING 不占库存。已接受请求的取消、完成和库存结算规则待确认。终态只读。
+GET /venues 分页返回启用的公共地点，支持 areaId 和 UUID 游标。交易双方在聊天中约定地点后，任一方可在已接受且无人确认收卡时单独提交 {venueId}。地点对双方可见，停用或不存在的地点返回 404。地点更新不影响交易状态与库存。
+
+PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临时占用一张。交易双方分别提交 COMPLETED 确认自己的交易，重试保留首次确认时间。共享 status 在两人均确认后变为 COMPLETED。列表、详情和更新响应的 viewerStatus 与 viewerCompletedAt 表示当前登录人的状态和确认时间，status 筛选仍按共享状态。双方均未确认时任一方可取消已接受请求；单方确认后暂时返回 409，最终取消规则待定。双方均确认时，在同一事务内将请求中的一张卡从卡主转给请求人。卡主的在册数量和可交易数量各减一，最后一张转出时归档原批次以保留交易记录。请求人的最早活跃收藏夹接收此卡，如无活跃收藏夹则创建。相同印次、工艺、品相和语言合并计数，收到的这一张默认不挂出交易。单方确认和取消不转移卡片。非参与者返回 404。
 
 区域选择与授权独立。附近匹配使用公开区域中心计算距离段，精确版本比较 cardId，任意版本比较 oracleId。响应不含个人坐标、私人收藏价格或邮箱。
 
@@ -119,12 +121,12 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 | Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。                    |
 | Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。                                                                                                                                        |
 | Import                      | addedCount 为加入心愿单的总张数，rows 为新建（new）或累加（merged）的心愿单行及其行号、本次张数和导入后张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因与建议卡名，字段见“卡组导入”。 |
-| Trade                       | id、requester、owner、itemId、cardName、quantity、status、venue、createdAt、respondedAt、completedAt。双方为公开用户；venue 为 {id,name} 或 null，两项事件时间可空。cardName 来自 item.card.name。                                                                                                        |
+| Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户；venue 为 {id,name,address} 或 null，canSelectVenue 表示当前可选地点，响应与完成时间可空。cardName 来自 item.card.name。                            |
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                                           |
 
 ## Integration Issues
 
-- Trades 读取 direction 和 cursor，Chats 仍分页列出本人交易。Chat 深链及状态刷新使用 `GET /trades/requests/:id` 一次读取对方、卡名和状态；无权或不存在均为 404。Home 统计双方参与的 PENDING、ACCEPTED 请求。PATCH 支持处理 PENDING 请求。
+- Trades 读取 direction 和 cursor，Chats 仍分页列出本人交易。Chat 深链及状态刷新使用 `GET /trades/requests/:id` 一次读取对方、卡名和状态；无权或不存在均为 404。Home 统计双方参与的 PENDING、ACCEPTED 请求。PATCH 支持处理 PENDING 请求、确认完成及取消已接受的请求。
 
 - Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
 - Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。

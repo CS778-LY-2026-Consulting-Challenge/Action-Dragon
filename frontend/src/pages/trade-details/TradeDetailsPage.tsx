@@ -2,7 +2,13 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
-import { decideTrade, type Decision, getTradeRequest, type TradeDetails } from '../../api/trades';
+import {
+  updateTrade,
+  type TradeUpdate,
+  getTradeRequest,
+  type TradeDetails,
+} from '../../api/trades';
+import { VenuePicker } from './VenuePicker';
 import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
 
 export function TradeDetailsPage() {
@@ -24,19 +30,20 @@ type Result = { trade: TradeDetails } | { error: number } | null;
 
 function Details({ id }: { id: string }) {
   const { user } = useAuth();
-  const [busy, setBusy] = useState(false);
+  const [pendingChange, setPendingChange] = useState<TradeUpdate | null>(null);
+  const busy = pendingChange !== null;
   const [error, setError] = useState('');
-  async function decide(status: Decision) {
-    setBusy(true);
+  async function save(change: TradeUpdate) {
+    setPendingChange(change);
     setError('');
     try {
-      setResult({ trade: await decideTrade(id, status) });
+      setResult({ trade: await updateTrade(id, change) });
     } catch (e) {
       setError(e instanceof ApiError ? e.message : 'Could not confirm the update.');
       setResult(null);
       setAttempt((n) => n + 1);
     } finally {
-      setBusy(false);
+      setPendingChange(null);
     }
   }
   const [result, setResult] = useState<Result>(null);
@@ -54,6 +61,36 @@ function Details({ id }: { id: string }) {
     );
     return () => controller.abort();
   }, [id, attempt]);
+
+  const current = result && 'trade' in result ? result.trade : null;
+  const waitingForPartner = current?.status === 'ACCEPTED' && current.viewerStatus === 'COMPLETED';
+  const refreshOpenTrade =
+    (current?.status === 'PENDING' || current?.status === 'ACCEPTED') && !busy;
+  useEffect(() => {
+    if (!refreshOpenTrade) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function refresh() {
+      try {
+        const trade = await getTradeRequest(id, controller.signal);
+        if (controller.signal.aborted) return;
+        setResult({ trade });
+        if (trade.status !== 'PENDING' && trade.status !== 'ACCEPTED') return;
+      } catch (e) {
+        if (controller.signal.aborted) return;
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+          setResult({ error: e.status });
+          return;
+        }
+      }
+      timer = setTimeout(refresh, 3000);
+    }
+    timer = setTimeout(refresh, 3000);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [id, refreshOpenTrade]);
 
   if (!result) return <p role="status">Loading trade details…</p>;
   if ('error' in result) {
@@ -90,13 +127,17 @@ function Details({ id }: { id: string }) {
   }
 
   const { trade } = result;
+  const participant = user && (user.id === trade.owner.id || user.id === trade.requester.id);
   return (
     <article className="glass-panel space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="min-w-0 break-words text-xl font-semibold">
           {trade.cardName} <span className="text-base text-muted">×{trade.quantity}</span>
         </h2>
-        <TradeStatusBadge status={trade.status} />
+        <TradeStatusBadge
+          status={waitingForPartner ? 'COMPLETED' : trade.status}
+          label={waitingForPartner ? 'Receipt confirmed' : undefined}
+        />
       </div>
       <dl className="grid gap-5 border-y border-white/10 py-5 sm:grid-cols-2">
         <Field label="Requester">{trade.requester.displayName}</Field>
@@ -104,10 +145,26 @@ function Details({ id }: { id: string }) {
         <Field label="Requested">
           <TradeTime value={trade.createdAt} />
         </Field>
-        <Field label="Meeting venue">{trade.venue?.name ?? 'Not selected'}</Field>
+        <Field label="Meeting venue">
+          <div className="space-y-2">
+            <p>{trade.venue ? `${trade.venue.name} — ${trade.venue.address}` : 'Not selected'}</p>
+            {trade.canSelectVenue && participant && (
+              <VenuePicker
+                currentId={trade.venue?.id}
+                busy={busy}
+                save={(venueId) => save({ venueId })}
+              />
+            )}
+          </div>
+        </Field>
         {trade.respondedAt && (
           <Field label="Responded">
             <TradeTime value={trade.respondedAt} />
+          </Field>
+        )}
+        {waitingForPartner && trade.viewerCompletedAt && (
+          <Field label="You confirmed receipt">
+            <TradeTime value={trade.viewerCompletedAt} />
           </Field>
         )}
         {trade.completedAt && (
@@ -117,6 +174,19 @@ function Details({ id }: { id: string }) {
         )}
       </dl>
       {error && <p role="alert">{error}</p>}
+      {trade.status === 'ACCEPTED' &&
+        participant &&
+        (waitingForPartner ? (
+          <p role="status">Waiting for the other player to confirm.</p>
+        ) : (
+          <button
+            className="button button-primary"
+            disabled={busy}
+            onClick={() => save({ status: 'COMPLETED' })}
+          >
+            {pendingChange && 'status' in pendingChange ? 'Confirming…' : 'Received'}
+          </button>
+        ))}
       {trade.status === 'PENDING' && user && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
           {user.id === trade.owner.id && (
@@ -124,14 +194,14 @@ function Details({ id }: { id: string }) {
               <button
                 className="button button-primary"
                 disabled={busy}
-                onClick={() => decide('ACCEPTED')}
+                onClick={() => save({ status: 'ACCEPTED' })}
               >
                 Accept
               </button>
               <button
                 className="button button-secondary"
                 disabled={busy}
-                onClick={() => decide('DECLINED')}
+                onClick={() => save({ status: 'DECLINED' })}
               >
                 Decline
               </button>
@@ -141,7 +211,7 @@ function Details({ id }: { id: string }) {
             <button
               className="button button-secondary"
               disabled={busy}
-              onClick={() => decide('CANCELLED')}
+              onClick={() => save({ status: 'CANCELLED' })}
             >
               Cancel request
             </button>
