@@ -156,11 +156,10 @@ async function main() {
     });
     assert.equal(created.status(), 201);
     const { data: trade } = await created.json();
-    // The transition API is not implemented. Arrange ACCEPTED on this isolated fixture only.
-    await db.tradeRequest.update({
-      where: { id: trade.id },
-      data: { status: 'ACCEPTED', respondedAt: new Date() },
+    const accepted = await b.ctx.request.patch(web + '/api/trades/requests/' + trade.id, {
+      data: { status: 'ACCEPTED' },
     });
+    assert.equal(accepted.status(), 200);
     for (const [person, total, open] of [
       [a, 0, 1],
       [b, 7, 1],
@@ -246,6 +245,7 @@ async function main() {
     assert.equal(await db.message.count({ where: { tradeRequestId: trade.id } }), historyCount + 2);
     assert.equal(listReads, 0);
     assert(detailReads >= 2);
+    await require('./chat-stability.cjs')({ a, b, c, web, tradeId: trade.id, itemId: item.id });
     await c.page.goto(web + '/chats?preview=1');
     await c.page.getByText('Developer preview · Sample data').waitFor();
     await c.page.getByRole('link', { name: /Mika Chen/ }).click();

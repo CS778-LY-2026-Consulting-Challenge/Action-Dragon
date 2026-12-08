@@ -1,6 +1,6 @@
 # HTTP API 合同
 
-根路径为 `/api`。本轮基于 sprint1 的 `270e670` 与个人合并提交 `d15f479`。合同共 35 项，21 项已注册，14 项为规划。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
+根路径为 `/api`。库存合同基于含 sprint1 `edd5d63` 与本地 `735e55d` 的工作区，并按 Nora 本轮确认的范围更新。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
 
 ## 通用规则
 
@@ -26,11 +26,11 @@
 | Hardian        | `GET /me`                            | 本人     | Planned           | 无                                                                              | 200 Profile                                                        |
 | Hardian        | `PATCH /me`                          | 本人     | Planned           | displayName?, avatarUrl?, areaId?, locationOptIn?                               | 200 Profile；启用定位须已选择区域                                  |
 | Pony           | `GET /cards/search`                  | 公开     | 已实现            | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项                        | 200 Page<CardPrinting>，卡名与版本分组查询共用                     |
-| Nora           | `GET /collections`                   | 本人     | Planned           | cursor?, limit?                                                                 | 200 Page<Collection>，活动收藏夹                                   |
-| Nora           | `POST /collections`                  | 本人     | Planned           | name, description?                                                              | 201 Collection                                                     |
-| Nora           | `GET /collections/:id`               | 本人     | Planned · V2 草案 | 本地收藏夹 ID                                                                   | 200 Collection                                                     |
-| Nora           | `PATCH /collections/:id`             | 本人     | Planned           | name?, description?                                                             | 200 Collection                                                     |
-| Nora           | `DELETE /collections/:id`            | 本人     | Planned           | 无                                                                              | 204 归档；活跃请求冲突规则 Pending                                 |
+| Nora           | `GET /collections`                   | 本人     | Out of Scope           | cursor?, limit?                                                                 | 200 Page<Collection>，活动收藏夹                                   |
+| Nora           | `POST /collections`                  | 本人     | Out of Scope           | name, description?                                                              | 201 Collection                                                     |
+| Nora           | `GET /collections/:id`               | 本人     | Out of Scope | 本地收藏夹 ID                                                                   | 200 Collection                                                     |
+| Nora           | `PATCH /collections/:id`             | 本人     | Out of Scope           | name?, description?                                                             | 200 Collection                                                     |
+| Nora           | `DELETE /collections/:id`            | 本人     | Out of Scope           | 无                                                                              | 204 归档；活跃请求冲突规则 Pending                                 |
 | Nora           | `GET /items`                         | 本人     | 已实现            | tradeableOnly?, setCode?, finish?, condition?, cursor?, limit?                  | 200 Page<ItemWithCard>                                             |
 | Nora           | `GET /items/:id`                     | 本人     | Planned           | 批次 ID                                                                         | 200 Item                                                           |
 | Nora           | `POST /items`                        | 本人     | 已实现            | cardId、quantity；可选字段见下文                                                | 201 新建或 200 累加，均返回 ItemWithCard                           |
@@ -75,7 +75,7 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 ## 收藏列表
 
-`GET /api/items` 返回本人未归档收藏夹中的未归档批次，按 createdAt、id 倒序游标分页，含关联 card 以及 printingConfirmed、inDeck。可选 tradeableOnly（tradeQuantity > 0）、setCode（大小写不敏感）、finish、condition；limit 1–100，默认 50，cursor 为上页 nextCursor。collectionId 筛选待 `GET /collections` 实现后加入。Collection 使用 getItems() 解包 data 后读取 items。Dashboard 与 Collection 使用同一会话 UUID，统计可直接比对。收藏夹 CRUD 仍为规划项。
+`GET /api/items` 返回本人未归档收藏夹中的未归档批次，按 createdAt、id 倒序游标分页，含关联 card 以及 printingConfirmed、inDeck。可选 tradeableOnly（tradeQuantity > 0）、setCode（大小写不敏感）、finish、condition；limit 1–100，默认 50，cursor 为上页 nextCursor。collectionId 筛选待 `GET /collections` 实现后加入。Collection 使用 getItems() 解包 data 后读取 items。Dashboard 与 Collection 使用同一会话 UUID，统计可直接比对。Nora 已确认独立收藏夹 CRUD 为本 Sprint 的 Out of Scope。
 
 ## 交易、位置与首页
 
@@ -131,8 +131,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 - Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
 - Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。
-- Trade 列表当前没有 latestMessage 或 latestMessageAt。聊天历史可单独读取，聊天列表摘要由 Huanyu 对接。接受后的状态修改、完成结算和聊天发送权限仍为 Pending Confirmation。
-- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。未指定收藏夹时选取本人最早的活动收藏夹，无活动收藏夹时创建一个。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。所有 items 接口按会话 UUID 隔离。
+- Trade 列表当前没有 latestMessage 或 latestMessageAt。聊天历史可单独读取，聊天列表摘要由 Huanyu 对接。当前仅 ACCEPTED 允许参与者发消息；其他状态返回 409，非参与者返回 404。PATCH 提交 COMPLETED 返回 400，完成及库存结算尚未实现。
+- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。collectionId 为可选扩展字段。显式传入时必须属于当前用户且未归档，其他用户的、已归档或不存在的 ID 均返回 404。省略时按 createdAt 升序使用本人的第一个未归档收藏夹；没有活动夹时尝试创建 My collection。首次并发写入和已归档默认夹同名的实测例外见 [Known Issues](known-issues.md)。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。所有 items 接口按会话 UUID 隔离。
 - `PATCH /items/:id` 只改传入的字段；language、purchasePrice、currency 传 null 表示清空，购入价与币种按修改后的结果成对校验。只降低 quantity 时 tradeQuantity 随之降到 quantity。空 body 返回 400；非本人、已归档或卡牌不存在返回 404；改成本人已有的同一印次、存在已接受交易时修改 cardId/finish/condition/language、或 tradeQuantity 低于已接受交易数，均返回 409。与 trades 接受请求使用同一行锁（FOR NO KEY UPDATE）。
 - `DELETE /items/:id` 归档并返回 204；存在已接受交易时返回 409。待处理请求保留，之后接受会得到 Item not found。归档后可再次添加同一印次。
 - 登录已接入数据库用户（Google 与邮箱验证码注册）。浏览器邮箱密码登录和 Google 身份提供方的端到端验收分别记录在[本轮集成报告](integration-report.md)。

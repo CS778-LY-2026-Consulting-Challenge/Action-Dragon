@@ -50,6 +50,14 @@ async function run() {
     const result = await response.json();
     if (status >= 400) {
       assert.equal(result.statusCode, status);
+      assert.ok(
+        (typeof result.message === 'string' && result.message.length > 0) ||
+          (Array.isArray(result.message) &&
+            result.message.length > 0 &&
+            result.message.every((m) => typeof m === 'string' && m.length > 0)),
+        'Error contract requires a message',
+      );
+      assert.ok(!('stack' in result));
       return;
     }
     assert.equal(result.message, 'ok');
@@ -74,6 +82,13 @@ async function run() {
     const post = (n, cookie, body, status) =>
       check(route(n), status, { method: 'POST', cookie, body });
     const dash = '/dashboard/summary';
+    const expired = 'actiondragon.access_token=' + jwt.sign({ sub: id(10) }, { expiresIn: -60 });
+    for (const path of [dash, '/auth/me', route(60)]) await check(path, 401, { cookie: expired });
+    await post(60, expired, { content: 'expired session' }, 401);
+    for (const path of ['/items', '/wishlist', '/trades/requests', '/trades/matches'])
+      await check(path, 401);
+    await check('/import/decklist', 401, { method: 'POST', body: {} });
+    await check('/trades/matches', 403, { cookie: C });
     const me = await check(dash, 200, { cookie: A });
     assert.deepEqual(me.user, { id: id(10), displayName: 'Fixture 10', avatarUrl: null });
     assert.equal(me.totalCards, 21);
@@ -100,6 +115,7 @@ async function run() {
     const baseline = await db.message.count();
     for (const body of [
       {},
+      { content: '' },
       { content: null },
       { content: 123 },
       { content: [] },

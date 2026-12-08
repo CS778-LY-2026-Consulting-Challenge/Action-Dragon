@@ -1,0 +1,94 @@
+{
+  "metrics": [],
+  "plans": [],
+  "sizes": [],
+  "database": "action_dragon_personal_test_0ff2afccb693",
+  "node": "v22.18.0",
+  "postgres": "17.12",
+  "collections": {
+    "sequential": "passed",
+    "archivedDefaultStatus": 500,
+    "race": [
+      {
+        "statuses": [
+          201,
+          201,
+          201,
+          201,
+          201,
+          201,
+          201,
+          201,
+          201,
+          201
+        ],
+        "folders": 1,
+        "saved": 10
+      },
+      {
+        "statuses": [
+          201,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500
+        ],
+        "folders": 1,
+        "saved": 1
+      },
+      {
+        "statuses": [
+          201,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500
+        ],
+        "folders": 1,
+        "saved": 1
+      },
+      {
+        "statuses": [
+          500,
+          500,
+          201,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500
+        ],
+        "folders": 1,
+        "saved": 1
+      },
+      {
+        "statuses": [
+          500,
+          201,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500,
+          500
+        ],
+        "folders": 1,
+        "saved": 1
+      }
+    ]
+  }
+}

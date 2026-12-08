@@ -109,13 +109,13 @@ async function prepare() {
           ...[1, 2, 3, 4, 5, 6].map((n) => ({
             id: id(100 + n),
             quantity: n,
-            language: ['en', 'fr', 'de', 'es', 'ja', 'ko'][n - 1],
             collectionId: id(30),
+            language: ['en', 'de', 'fr', 'ja', 'es', 'pt'][n - 1],
           })),
           { id: id(107), quantity: 100, collectionId: id(30), archivedAt: recent },
           { id: id(108), quantity: 200, collectionId: id(32) },
           { id: id(41), quantity: 3, collectionId: id(31) },
-          { id: id(42), quantity: 3, collectionId: id(31), language: 'en' },
+          { id: id(42), quantity: 3, collectionId: id(31), finish: 'FOIL' },
         ].map((row) => ({ ...row, cardId: id(20), tradeQuantity: 1, createdAt: recent })),
       });
       const statuses = ['ACCEPTED', 'PENDING', 'DECLINED', 'CANCELLED', 'COMPLETED'];
@@ -162,12 +162,13 @@ async function prepare() {
       '--runTestsByPath',
       'test/auth.http.spec.ts',
       'test/cards.http.spec.ts',
+      'test/import.http.spec.ts',
       'test/trades.http.spec.ts',
       '--runInBand',
     ],
     { env, stdio: 'inherit' },
   );
-  if (suites.status !== 0) throw Error('Auth/Cards/Trades HTTP suites failed');
+
   if (env.PLAYWRIGHT_MODULE) {
     const browser = spawnSync(process.execPath, ['test/auth-chat-browser.cjs'], {
       env,
@@ -175,6 +176,7 @@ async function prepare() {
     });
     if (browser.status !== 0) throw Error('Email session and browser chat verification failed');
   }
+  if (suites.status !== 0) throw Error('Auth/Cards/Import/Trades HTTP suites failed');
 }
 prepare().catch((e) => {
   console.error(e.message);

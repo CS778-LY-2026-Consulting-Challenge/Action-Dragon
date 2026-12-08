@@ -1,5 +1,10 @@
 # Action Dragon 系统集成报告
 
+## 2026-12-08 · sprint1 edd5d63 与本地 735e55d
+
+独立库 Trade 15/15、Items 11/11，Bruno 26/26。A/B/C 从登录、库存、意向、匹配走到接受、聊天和 Home；完成接口返回 400。Edge 验证登录、首页、聊天和隔离。源码已同步到工作区，尚未记录 Git 合并。详见 [业务验收](e2e-test-report.md) 与 [性能结果](performance-report.md)。
+
+
 ## 2026-12-07 复验
 
 远端 sprint1 和本地待提交合并均指向 `270e670`，当前 HEAD 为 `d15f479`。开发库的 4 项迁移已应用，原 9 表原字段的 SHA-256 摘要与迁移前一致。Prisma Client 6.19.3 已重新生成。
