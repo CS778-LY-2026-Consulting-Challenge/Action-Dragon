@@ -109,6 +109,11 @@ export interface DecklistPreviewLine {
   collectorNumber: string | null;
   imageUrl: string | null;
   reason: string | null;
+  /**
+   * For an unmatched line, a card name that would match: the closest name to a
+   * misspelt one, or the card itself when its set has no such printing.
+   */
+  suggestion: string | null;
 }
 
 /** POST /api/import/decklist: copies added to the wishlist, and the lines left out. */
