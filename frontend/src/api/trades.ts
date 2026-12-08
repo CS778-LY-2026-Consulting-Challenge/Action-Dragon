@@ -90,7 +90,25 @@ export interface Match {
   tradeQuantity: number;
 }
 
-export function listMatches(cursor: string | null, signal: AbortSignal) {
-  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
-  return request<Page<Match>>('/trades/matches' + query, { signal });
+/** Matches for the whole wishlist, or for one wishlist item. */
+export function listMatches(
+  cursor: string | null,
+  signal: AbortSignal,
+  wishlistItemId?: string | null,
+) {
+  const query = new URLSearchParams();
+  if (cursor) query.set('cursor', cursor);
+  if (wishlistItemId) query.set('wishlistItemId', wishlistItemId);
+  const search = query.toString();
+  return request<Page<Match>>('/trades/matches' + (search ? '?' + search : ''), { signal });
+}
+
+export interface MatchCounts {
+  radiusKm: number;
+  /** Wishlist item ID → number of matches. Items with none are left out. */
+  counts: Record<string, number>;
+}
+
+export function countMatches(signal: AbortSignal) {
+  return request<MatchCounts>('/trades/matches/counts', { signal });
 }

@@ -1,4 +1,5 @@
 import type { WishlistItem } from '../../types/api';
+import type { NearbyCounts } from './useNearbyCounts';
 
 const image = (path: string) => `https://cards.scryfall.io/normal/front/${path}.jpg`;
 
@@ -76,3 +77,10 @@ export function sampleWishlist(): WishlistItem[] {
     },
   ];
 }
+
+/** Nearby badges for the sample rows: some cards nearby, some not. */
+export const sampleNearby: NearbyCounts = {
+  status: 'ready',
+  radiusKm: 25,
+  counts: { 'sample-1': 3, 'sample-3': 1 },
+};
