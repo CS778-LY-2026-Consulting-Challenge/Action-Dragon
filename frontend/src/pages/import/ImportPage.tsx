@@ -415,6 +415,7 @@ export function ImportPage() {
           result={stage.result}
           lines={lines}
           text={previewedText}
+          skippedOnReview={skippedLines}
           onImportAnother={() => startOver()}
           onFix={(fixText) => startOver(fixText)}
         />

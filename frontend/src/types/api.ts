@@ -116,8 +116,28 @@ export interface DecklistPreviewLine {
   suggestion: string | null;
 }
 
-/** POST /api/import/decklist: copies added to the wishlist, and the lines left out. */
+/**
+ * POST /api/import/decklist: copies added to the wishlist, the wishlist rows
+ * that were created or added to, and the lines left out.
+ */
 export interface DecklistImportResult {
   addedCount: number;
+  /** In order of each row's first line. */
+  rows: ImportedRow[];
   skipped: { line: number; reason: string }[];
+}
+
+/** A wishlist row an import created (new) or raised (merged). */
+export interface ImportedRow {
+  oracleId: string;
+  /** null = any printing. */
+  cardId: string | null;
+  name: string;
+  status: 'new' | 'merged';
+  /** The decklist lines added to this row. */
+  lines: number[];
+  /** Copies the import added. */
+  added: number;
+  /** Copies on the row after the import. */
+  quantity: number;
 }

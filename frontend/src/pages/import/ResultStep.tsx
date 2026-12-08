@@ -1,35 +1,62 @@
 import { useEffect, useState, type RefObject } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon, type IconName } from '../../components/Icons';
-import type { DecklistImportResult, DecklistPreviewLine } from '../../types/api';
-import { lineText, plural } from './decklistText';
-import { ActionBar, Stat, StepHeading } from './ImportParts';
+import type { DecklistImportResult, DecklistPreviewLine, ImportedRow } from '../../types/api';
+import { lineText, plural, printingCode } from './decklistText';
+import { ActionBar, PrintingTag, Stat, StepHeading } from './ImportParts';
+
+interface LeftOutLine {
+  line: number;
+  text: string;
+  reason: string;
+}
 
 /**
- * Figma 5.11 and 5.14: what was added, and the lines that were left out with
- * the server's reason, ready to fix and import again.
+ * Figma 5.11 and 5.14: what the import did. Lines are counted as new to the
+ * wishlist, merged into a card that was already on it, or still unresolved;
+ * merged cards show how their quantity changed, and unresolved lines (left by
+ * the server or skipped on the review step) are ready to fix and import again.
  */
 export function ResultStep({
   headingRef,
   result,
   lines,
   text,
+  skippedOnReview,
   onImportAnother,
   onFix,
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
   result: DecklistImportResult;
+  /** The last preview, for each line's printing. */
   lines: DecklistPreviewLine[];
+  /** The text that was imported. */
   text: string;
+  /** Lines skipped on the review step, by line number, with their text. */
+  skippedOnReview: Record<number, string>;
   onImportAnother: () => void;
   onFix: (text: string) => void;
 }) {
-  const skippedLines = new Set(result.skipped.map((s) => s.line));
-  const imported = lines.filter((l) => l.oracleId && !l.reason && !skippedLines.has(l.line));
-  const specific = imported.filter((l) => l.cardId).length;
+  const merged = result.rows.filter((r) => r.status === 'merged');
+  const newLines = countLines(result.rows.filter((r) => r.status === 'new'));
+  const mergedLines = countLines(merged);
   const added = result.addedCount;
-  const skipped = result.skipped.length;
 
+  const leftOut: LeftOutLine[] = [
+    ...result.skipped.map((s) => ({ ...s, text: lineText(text, s.line) })),
+    ...Object.entries(skippedOnReview).map(([line, original]) => ({
+      line: Number(line),
+      text: original,
+      reason: 'You skipped this line on the review step.',
+    })),
+  ].sort((a, b) => a.line - b.line);
+  const unresolved = leftOut.length;
+
+  const summary = importedSummary(newLines, mergedLines);
+  const leftOutNote =
+    unresolved === 0
+      ? ''
+      : ` ${plural(unresolved, 'line')} ${unresolved === 1 ? 'wasn’t' : 'weren’t'} imported.`;
   const outcome: { icon: IconName; badge: string; title: string; body: string } =
     added === 0
       ? {
@@ -38,18 +65,18 @@ export function ResultStep({
           title: 'No cards added',
           body: 'None of the lines could be imported. Fix them below and try again.',
         }
-      : skipped === 0
+      : unresolved === 0
         ? {
             icon: 'checkCircle',
             badge: 'bg-[rgba(34,197,94,.14)] text-emerald-300',
             title: `${plural(added, 'card')} added to your wishlist`,
-            body: `${plural(imported.length, 'line')} imported: ${specific} as Specific printing, ${imported.length - specific} as Any printing.`,
+            body: summary,
           }
         : {
             icon: 'info',
             badge: 'bg-[rgba(90,174,255,.14)] text-[#7cc0ff]',
-            title: `${plural(added, 'card')} added · ${plural(skipped, 'line')} skipped`,
-            body: `${skipped === 1 ? 'This line wasn’t' : 'These lines weren’t'} imported. Everything else is on your wishlist.`,
+            title: `${plural(added, 'card')} added · ${plural(unresolved, 'line')} unresolved`,
+            body: summary + leftOutNote,
           };
 
   return (
@@ -68,43 +95,61 @@ export function ResultStep({
       </div>
 
       <div className="mt-6 grid grid-cols-3 gap-2 sm:gap-3">
-        <Stat icon="checkCircle" value={imported.length} label="Lines imported" tone="good" />
-        <Stat icon="layers" value={added} label="Cards added" />
+        <Stat icon="plus" value={newLines} label="New to wishlist" tone="good" />
+        <Stat icon="layers" value={mergedLines} label="Merged into existing" />
         <Stat
           icon="alert"
-          value={skipped}
-          label="Skipped"
-          tone={skipped > 0 ? 'warn' : 'neutral'}
+          value={unresolved}
+          label="Unresolved"
+          tone={unresolved > 0 ? 'warn' : 'neutral'}
         />
       </div>
 
-      {skipped > 0 && (
-        <section aria-labelledby="skipped-lines" className="glass-panel mt-5 rounded-[18px] p-4">
+      {merged.length > 0 && (
+        <section aria-labelledby="merged-rows" className="glass-panel mt-5 rounded-[18px] p-4">
           <h2
-            id="skipped-lines"
+            id="merged-rows"
             className="text-[11px] font-bold uppercase tracking-[.12em] text-subtle"
           >
-            {skipped === 1 ? 'Skipped line' : 'Skipped lines'}
+            Merged into your wishlist
           </h2>
-          <ul className="mt-1 divide-y divide-white/10">
-            {result.skipped.map((s) => (
-              <SkippedRow
-                key={s.line}
-                line={s.line}
-                text={lineText(text, s.line)}
-                reason={s.reason}
-                onFix={onFix}
+          <p className="mt-1 text-sm text-muted">
+            {merged.length === 1 ? 'This card was' : 'These cards were'} already on your wishlist,
+            so the quantity went up instead of adding a second row.
+          </p>
+          <ul className="mt-2 divide-y divide-white/10">
+            {merged.map((row) => (
+              <MergedRow
+                key={`${row.oracleId}:${row.cardId ?? 'any'}`}
+                row={row}
+                line={lines.find((l) => l.line === row.lines[0])}
               />
             ))}
           </ul>
-          {skipped > 1 && (
+        </section>
+      )}
+
+      {unresolved > 0 && (
+        <section aria-labelledby="unresolved-lines" className="glass-panel mt-5 rounded-[18px] p-4">
+          <h2
+            id="unresolved-lines"
+            className="text-[11px] font-bold uppercase tracking-[.12em] text-subtle"
+          >
+            Still unresolved
+          </h2>
+          <ul className="mt-1 divide-y divide-white/10">
+            {leftOut.map((l) => (
+              <LeftOutRow key={l.line} {...l} onFix={onFix} />
+            ))}
+          </ul>
+          {unresolved > 1 && (
             <button
               type="button"
-              onClick={() => onFix(result.skipped.map((s) => lineText(text, s.line)).join('\n'))}
+              onClick={() => onFix(leftOut.map((l) => l.text).join('\n'))}
               className="button button-secondary mt-3"
             >
               <Icon name="pencil" className="h-4 w-4" />
-              Fix all {skipped} and import
+              Fix all {unresolved} and import
             </button>
           )}
         </section>
@@ -123,17 +168,50 @@ export function ResultStep({
   );
 }
 
-function SkippedRow({
+const countLines = (rows: ImportedRow[]) => rows.reduce((sum, r) => sum + r.lines.length, 0);
+
+function importedSummary(newLines: number, mergedLines: number) {
+  const imported = plural(newLines + mergedLines, 'line');
+  if (mergedLines === 0) return `${imported} imported, all new to your wishlist.`;
+  if (newLines === 0) return `${imported} imported, all merged into cards you already wanted.`;
+  return `${imported} imported: ${newLines} new to your wishlist, ${mergedLines} merged into cards you already wanted.`;
+}
+
+function MergedRow({ row, line }: { row: ImportedRow; line: DecklistPreviewLine | undefined }) {
+  const code = line ? printingCode(line) : null;
+  const before = row.quantity - row.added;
+  return (
+    <li className="flex items-center gap-3 py-3">
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium text-ink">{row.name}</p>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span className="font-mono">
+            {row.lines.length === 1 ? 'Line' : 'Lines'} {row.lines.join(', ')}
+          </span>
+          {code && <span className="font-mono">{code}</span>}
+          <PrintingTag specific={row.cardId !== null} />
+        </p>
+      </div>
+      <p className="shrink-0 font-mono text-sm">
+        <span aria-hidden="true">
+          <span className="text-muted">{before}</span>
+          {' → '}
+          <span className="font-semibold text-ink">{row.quantity}</span>
+        </span>
+        <span className="sr-only">
+          {before} wanted before, {row.quantity} now
+        </span>
+      </p>
+    </li>
+  );
+}
+
+function LeftOutRow({
   line,
   text,
   reason,
   onFix,
-}: {
-  line: number;
-  text: string;
-  reason: string;
-  onFix: (text: string) => void;
-}) {
+}: LeftOutLine & { onFix: (text: string) => void }) {
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
