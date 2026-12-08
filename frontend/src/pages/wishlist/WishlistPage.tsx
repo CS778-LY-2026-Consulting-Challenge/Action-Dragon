@@ -8,11 +8,16 @@ import { Toast } from '../../components/Toast';
 import type { WishlistItem } from '../../types/api';
 import { cardLink, printingOf } from './labels';
 import { RemoveDialog } from './RemoveDialog';
-import { sampleWishlist } from './sampleWishlist';
+import { sampleNearby, sampleWishlist } from './sampleWishlist';
+import { useNearbyCounts, type NearbyCounts } from './useNearbyCounts';
 import { useWishlist } from './useWishlist';
 
 type Notice =
   { kind: 'removed'; item: WishlistItem; index: number } | { kind: 'error'; text: string };
+
+/** What a card shows about nearby traders; null shows nothing. */
+type RowNearby =
+  { status: 'loading' } | { status: 'ready'; count: number; radiusKm: number } | null;
 
 export function WishlistPage() {
   const wishlist = useWishlist();
@@ -23,8 +28,10 @@ export function WishlistPage() {
   const [notice, setNotice] = useState<Notice | null>(null);
   // Undo must wait for the delete, or the re-add would merge into the old row.
   const pendingDeletes = useRef(new Map<string, Promise<unknown>>());
+  const liveNearby = useNearbyCounts(!preview && wishlist.status === 'ready');
 
   const items = preview ? previewItems : wishlist.items;
+  const nearby = preview ? sampleNearby : liveNearby.state;
   const setItems = preview ? setPreviewItems : wishlist.setItems;
   const status = preview ? 'ready' : wishlist.status;
   const hasMore = !preview && wishlist.hasMore;
@@ -65,6 +72,8 @@ export function WishlistPage() {
     }
     try {
       insertAt(await addToWishlist(wishlistInput(item)), index);
+      // The re-added row may have a new id, which the counts do not know yet.
+      liveNearby.refresh();
     } catch {
       setNotice({
         kind: 'error',
@@ -77,6 +86,14 @@ export function WishlistPage() {
     setPreviewItems(sampleWishlist());
     setPreview(true);
   }
+
+  function nearbyFor(item: WishlistItem): RowNearby {
+    if (nearby.status === 'loading') return { status: 'loading' };
+    if (nearby.status !== 'ready') return null;
+    return { status: 'ready', count: nearby.counts[item.id] ?? 0, radiusKm: nearby.radiusKm };
+  }
+  const matchedCount =
+    nearby.status === 'ready' ? items.filter((item) => nearby.counts[item.id]).length : 0;
 
   const countText =
     status === 'ready'
@@ -172,7 +189,12 @@ export function WishlistPage() {
 
       {status === 'ready' && items.length > 0 && (
         <div className="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
-          <FindNearby className="lg:sticky lg:top-24 lg:order-2" />
+          <FindNearby
+            className="lg:sticky lg:top-24 lg:order-2"
+            nearby={nearby}
+            matched={matchedCount}
+            partial={hasMore}
+          />
           <section aria-labelledby="your-cards" className="min-w-0 lg:order-1">
             <h2 id="your-cards" className="font-display text-lg font-bold">
               Your cards{' '}
@@ -184,7 +206,11 @@ export function WishlistPage() {
             <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               {items.map((item) => (
                 <li key={item.id}>
-                  <WishlistRow item={item} onRemove={() => setRemoving(item)} />
+                  <WishlistRow
+                    item={item}
+                    nearby={nearbyFor(item)}
+                    onRemove={() => setRemoving(item)}
+                  />
                 </li>
               ))}
             </ul>
@@ -238,7 +264,15 @@ export function WishlistPage() {
   );
 }
 
-function WishlistRow({ item, onRemove }: { item: WishlistItem; onRemove: () => void }) {
+function WishlistRow({
+  item,
+  nearby,
+  onRemove,
+}: {
+  item: WishlistItem;
+  nearby: RowNearby;
+  onRemove: () => void;
+}) {
   const printing = printingOf(item);
   return (
     <article className="relative flex h-full gap-3 rounded-[17px] border border-line bg-[linear-gradient(145deg,rgba(255,255,255,.065),rgba(255,255,255,.018))] p-3 shadow-[inset_0_1px_rgba(255,255,255,.09),0_10px_26px_rgba(0,0,0,.13)] transition hover:border-[rgba(169,155,255,.35)]">
@@ -265,6 +299,7 @@ function WishlistRow({ item, onRemove }: { item: WishlistItem; onRemove: () => v
           <span className="text-ink">Want {item.quantity}</span>
         </p>
         {printing && <p className="mt-1 font-mono text-xs text-muted">{printing}</p>}
+        {nearby && <NearbyBadge item={item} nearby={nearby} />}
       </div>
       <button
         type="button"
@@ -278,7 +313,60 @@ function WishlistRow({ item, onRemove }: { item: WishlistItem; onRemove: () => v
   );
 }
 
-function FindNearby({ className }: { className: string }) {
+/** Per card: how many nearby traders have it, linking to Nearby Matching for this card. */
+function NearbyBadge({ item, nearby }: { item: WishlistItem; nearby: NonNullable<RowNearby> }) {
+  if (nearby.status === 'loading')
+    return <span aria-hidden="true" className="skeleton mt-2 block h-8 w-28 rounded-full" />;
+  if (nearby.count === 0)
+    return <p className="mt-2 text-xs text-subtle">None within {nearby.radiusKm} km yet</p>;
+  return (
+    <Link
+      to={'/nearby?' + new URLSearchParams({ wishlistItemId: item.id })}
+      className="relative z-10 mt-2 inline-flex h-8 items-center gap-1.5 rounded-full border border-[rgba(74,222,128,.25)] bg-[rgba(34,197,94,.09)] pl-2.5 pr-2 text-xs font-semibold text-[#86efac] transition hover:border-[rgba(74,222,128,.45)] hover:bg-[rgba(34,197,94,.16)]"
+    >
+      <Icon name="mapPin" className="h-3.5 w-3.5" />
+      {nearby.count} nearby
+      <span className="sr-only">
+        : find {item.card.name} within {nearby.radiusKm} km
+      </span>
+      <Icon name="chevronRight" className="h-3.5 w-3.5" />
+    </Link>
+  );
+}
+
+function FindNearby({
+  className,
+  nearby,
+  matched,
+  partial,
+}: {
+  className: string;
+  nearby: NearbyCounts;
+  /** Cards shown on the page that have at least one match. */
+  matched: number;
+  /** More wishlist pages are not loaded yet, so matched may grow. */
+  partial: boolean;
+}) {
+  let summary: ReactNode = 'Opens Nearby Matching for your whole wishlist.';
+  if (nearby.status === 'loading') summary = 'Checking who nearby has your cards…';
+  if (nearby.status === 'off')
+    summary = 'Choose your area and turn on location sharing to see who nearby has your cards.';
+  if (nearby.status === 'error') summary = 'Couldn’t check nearby traders right now.';
+  if (nearby.status === 'ready')
+    summary =
+      matched > 0 ? (
+        <>
+          <span className="font-semibold text-[#86efac]">
+            {matched}
+            {partial ? '+' : ''} {matched === 1 && !partial ? 'card' : 'cards'}
+          </span>{' '}
+          on your list {matched === 1 && !partial ? 'is' : 'are'} available within {nearby.radiusKm}{' '}
+          km.
+        </>
+      ) : (
+        `No one within ${nearby.radiusKm} km has these cards up for trade yet.`
+      );
+
   return (
     <aside aria-labelledby="find-nearby" className={`glass-panel rounded-[22px] p-5 ${className}`}>
       <div className="flex items-center gap-3">
@@ -292,12 +380,12 @@ function FindNearby({ className }: { className: string }) {
           <p className="text-sm text-muted">See who nearby has the cards you want.</p>
         </div>
       </div>
-      <Link to="/nearby?source=wishlist" className="button button-primary mt-4 w-full">
+      <Link to="/nearby" className="button button-primary mt-4 w-full">
         <Icon name="mapPin" className="h-4 w-4" />
         Find nearby
       </Link>
-      <p className="mt-3 text-xs text-subtle">
-        Opens Nearby Matching with your wishlist as context.
+      <p role="status" className="mt-3 text-sm text-muted">
+        {summary}
       </p>
     </aside>
   );
