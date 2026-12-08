@@ -72,6 +72,17 @@ function makeResolver() {
   };
 }
 
+/** An any-printing row the import created, holding only what it added. */
+const newRow = (oracleId: string, name: string, lines: number[], quantity: number) => ({
+  oracleId,
+  cardId: null,
+  name,
+  status: 'new',
+  lines,
+  added: quantity,
+  quantity,
+});
+
 function makeDb() {
   const db = {
     wishlistItem: {
@@ -102,7 +113,11 @@ describe('ImportService', () => {
   it('adds new cards as any-printing rows and counts copies', async () => {
     const result = await service.importToWishlist(USER, '4 Lightning Bolt\n2 Opt');
 
-    expect(result).toEqual({ addedCount: 6, skipped: [] });
+    expect(result).toEqual({
+      addedCount: 6,
+      rows: [newRow(BOLT, 'Lightning Bolt', [1], 4), newRow(OPT, 'Opt', [2], 2)],
+      skipped: [],
+    });
     expect(db.wishlistItem.createMany).toHaveBeenCalledWith({
       data: [
         { userId: USER, oracleId: BOLT, cardId: null, quantity: 4 },
@@ -131,6 +146,17 @@ describe('ImportService', () => {
     const result = await service.importToWishlist(USER, '2 Lightning Bolt\nSB: 1 Lightning Bolt');
 
     expect(result.addedCount).toBe(3);
+    expect(result.rows).toEqual([
+      {
+        oracleId: BOLT,
+        cardId: null,
+        name: 'Lightning Bolt',
+        status: 'merged',
+        lines: [1, 2],
+        added: 3,
+        quantity: 6,
+      },
+    ]);
     expect(db.wishlistItem.update).toHaveBeenCalledWith({
       where: { id: ROW },
       data: { quantity: 6 },
@@ -139,6 +165,32 @@ describe('ImportService', () => {
     expect(db.wishlistItem.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { userId: USER, oracleId: { in: [BOLT] } } }),
     );
+  });
+
+  it('says which rows are new and which were merged, in order of their first line', async () => {
+    db.wishlistItem.findMany.mockResolvedValue([
+      { id: ROW, oracleId: OPT, cardId: null, quantity: 2 },
+    ]);
+
+    const result = await service.importToWishlist(
+      USER,
+      '4 Lightning Bolt\n1 Opt\n1 Lightning Bolt (M10) 146\nSB: 2 Opt',
+    );
+
+    expect(result.rows).toEqual([
+      newRow(BOLT, 'Lightning Bolt', [1], 4),
+      {
+        oracleId: OPT,
+        cardId: null,
+        name: 'Opt',
+        status: 'merged',
+        lines: [2, 4],
+        added: 3,
+        quantity: 5,
+      },
+      { ...newRow(BOLT, 'Lightning Bolt', [3], 1), cardId: BOLT_M10 },
+    ]);
+    expect(result.addedCount).toBe(8);
   });
 
   it('skips a line that would take a row above 99 copies and imports the rest', async () => {
@@ -153,6 +205,18 @@ describe('ImportService', () => {
 
     expect(result).toEqual({
       addedCount: 3,
+      rows: [
+        {
+          oracleId: BOLT,
+          cardId: null,
+          name: 'Lightning Bolt',
+          status: 'merged',
+          lines: [1],
+          added: 2,
+          quantity: 99,
+        },
+        newRow(OPT, 'Opt', [3], 1),
+      ],
       skipped: [
         { line: 2, reason: 'Your wishlist can hold at most 99 copies of "Lightning Bolt"' },
       ],
@@ -168,6 +232,7 @@ describe('ImportService', () => {
 
     expect(result).toEqual({
       addedCount: 1,
+      rows: [newRow(OPT, 'Opt', [3], 1)],
       skipped: [
         { line: 1, reason: 'No card named "Nope Card"' },
         { line: 2, reason: 'Quantity must be between 1 and 99' },
@@ -185,6 +250,7 @@ describe('ImportService', () => {
 
     expect(result).toEqual({
       addedCount: 0,
+      rows: [],
       skipped: [{ line: 1, reason: 'No card named "Nope Card"' }],
     });
     expect(db.$transaction).not.toHaveBeenCalled();

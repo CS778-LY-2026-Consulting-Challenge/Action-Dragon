@@ -11,8 +11,9 @@ export class ImportController {
   constructor(private readonly imports: ImportService) {}
 
   /**
-   * POST /api/import/decklist { text } → 200 { addedCount, skipped: [{ line, reason }] }
-   * Imports into the signed-in user's wishlist. Lines that cannot be read or
+   * POST /api/import/decklist { text } → 200 { addedCount, rows, skipped: [{ line, reason }] }
+   * Imports into the signed-in user's wishlist. rows lists the wishlist rows
+   * that were created (new) or added to (merged); lines that cannot be read or
    * matched are listed in skipped; the rest are imported.
    */
   @Post('decklist')
