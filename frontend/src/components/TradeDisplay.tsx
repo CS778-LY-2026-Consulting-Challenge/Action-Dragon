@@ -9,10 +9,16 @@ const colors = {
 };
 const date = new Intl.DateTimeFormat('en-NZ', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function TradeStatusBadge({ status }: { status: TradeRequest['status'] }) {
+export function TradeStatusBadge({
+  status,
+  label,
+}: {
+  status: TradeRequest['status'];
+  label?: string;
+}) {
   return (
     <span className={'rounded-full px-3 py-1 text-xs font-semibold ' + colors[status]}>
-      {status[0] + status.slice(1).toLowerCase()}
+      {label ?? status[0] + status.slice(1).toLowerCase()}
     </span>
   );
 }

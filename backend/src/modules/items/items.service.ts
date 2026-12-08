@@ -106,17 +106,17 @@ export class ItemsService {
 
     const attempt = () =>
       this.db.$transaction(async (tx) => {
-        const existing = await tx.item.findFirst({
-          where: {
-            collectionId,
-            cardId: dto.cardId,
-            finish,
-            condition,
-            language,
-            archivedAt: null,
-          },
-          select: { id: true, quantity: true, tradeQuantity: true, printingConfirmed: true },
-        });
+        // Lock before reading the totals: a trade may be crediting or debiting this lot.
+        const [existing] = await tx.$queryRaw<
+          Pick<ItemView, 'id' | 'quantity' | 'tradeQuantity' | 'printingConfirmed'>[]
+        >`
+          SELECT id, quantity, trade_quantity AS "tradeQuantity", printing_confirmed AS "printingConfirmed"
+          FROM items
+          WHERE collection_id = ${collectionId}::uuid AND card_id = ${dto.cardId}::uuid
+            AND finish = ${finish}::"Finish" AND condition = ${condition}::"Condition"
+            AND language IS NOT DISTINCT FROM ${language}::varchar AND archived_at IS NULL
+          FOR NO KEY UPDATE
+        `;
 
         if (existing) {
           const total = existing.quantity + quantity;
