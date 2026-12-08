@@ -182,6 +182,69 @@ describe('/api/items', () => {
     expect(other.body.data.id).not.toBe(created.id);
   });
 
+  it.each([
+    { starting: 2, expectedQuantity: 4, addStatus: 200 },
+    { starting: 9998, expectedQuantity: 9999, addStatus: 400 },
+  ])(
+    'merges a manual add queued behind trade settlement at $starting copies',
+    async ({ starting, expectedQuantity, addStatus }) => {
+      const destination = await row({ quantity: starting, tradeQuantity: 1 });
+      const source = await row({
+        collectionId: otherCollectionId,
+        tradeQuantity: 1,
+        printingConfirmed: true,
+      });
+      const acceptedAt = new Date();
+      const trade = await db.tradeRequest.create({
+        data: {
+          requesterId: ownerId,
+          ownerId: otherId,
+          itemId: source.id,
+          status: 'ACCEPTED',
+          createdAt: acceptedAt,
+          respondedAt: acceptedAt,
+          ownerCompletedAt: acceptedAt,
+        },
+      });
+      const calls: Promise<number>[] = [];
+      // Queue both HTTP requests on this exact row before releasing it. A plain
+      // Promise.all can serialize by chance and let the old stale read pass.
+      await db.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM items WHERE id = ${destination.id}::uuid FOR UPDATE`;
+        async function waitForWriter(firstPid = 0) {
+          const deadline = Date.now() + 3000;
+          while (Date.now() < deadline) {
+            const [writer] = await tx.$queryRaw<{ pid: number }[]>`
+            SELECT pid FROM pg_locks WHERE NOT granted AND pid <> ${firstPid}::int
+              AND pg_blocking_pids(pid) && ARRAY[pg_backend_pid(), ${firstPid}::int]
+            LIMIT 1`;
+            if (writer) return writer.pid;
+            await new Promise((resolve) => setTimeout(resolve, 10));
+          }
+          throw new Error('Inventory writer did not reach the locked row');
+        }
+        calls.push(
+          as(server().patch('/api/trades/requests/' + trade.id), ownerId)
+            .send({ status: 'COMPLETED' })
+            .then((res) => res.status),
+        );
+        const settlementPid = await waitForWriter();
+        calls.push(
+          create({ cardId: boltId, quantity: 1, tradeQuantity: 1 }, ownerId).then(
+            (res) => res.status,
+          ),
+        );
+        await waitForWriter(settlementPid);
+      });
+      expect(await Promise.all(calls)).toEqual([200, addStatus]);
+      expect(await db.item.findUniqueOrThrow({ where: { id: destination.id } })).toMatchObject({
+        quantity: expectedQuantity,
+        tradeQuantity: addStatus === 200 ? 2 : 1,
+        printingConfirmed: true,
+      });
+    },
+  );
+
   it('refuses a create that breaks a rule', async () => {
     await create({ cardId: boltId, quantity: 1, tradeQuantity: 2 }, ownerId).expect(400);
     await create({ cardId: boltId, quantity: 1, purchasePrice: '2.50' }, ownerId).expect(400);
