@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { addToWishlist, removeWishlistItem, wishlistInput } from '../../api/wishlist';
@@ -13,7 +13,17 @@ import { useNearbyCounts, type NearbyCounts } from './useNearbyCounts';
 import { useWishlist } from './useWishlist';
 
 type Notice =
-  { kind: 'removed'; item: WishlistItem; index: number } | { kind: 'error'; text: string };
+  | { kind: 'removed'; item: WishlistItem; index: number; focusUndo: boolean }
+  | { kind: 'error'; text: string };
+
+/** True when the focused control was reached or used with the keyboard. */
+const keyboardFocus = () => !!document.activeElement?.matches(':focus-visible');
+
+/** Focuses the card at this index (or the last card), or the fallback when none are left. */
+function focusRow(list: HTMLElement | null, index: number, fallback: HTMLElement | null) {
+  const links = list?.querySelectorAll<HTMLElement>('h3 a') ?? [];
+  (links[Math.min(index, links.length - 1)] ?? fallback)?.focus();
+}
 
 /** What a card shows about nearby traders; null shows nothing. */
 type RowNearby =
@@ -29,24 +39,49 @@ export function WishlistPage() {
   // Undo must wait for the delete, or the re-add would merge into the old row.
   const pendingDeletes = useRef(new Map<string, Promise<unknown>>());
   const liveNearby = useNearbyCounts(!preview && wishlist.status === 'ready');
+  // Keyboard focus: a removed card takes its buttons with it, so focus moves to
+  // Undo, then back to the list where the card was.
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const undoRef = useRef<HTMLButtonElement>(null);
+  const removedAt = useRef(0);
+  const focusAfterRender = useRef<number | null>(null);
 
   const items = preview ? previewItems : wishlist.items;
   const nearby = preview ? sampleNearby : liveNearby.state;
   const setItems = preview ? setPreviewItems : wishlist.setItems;
   const status = preview ? 'ready' : wishlist.status;
   const hasMore = !preview && wishlist.hasMore;
-  const closeNotice = useCallback(() => setNotice(null), []);
+  const closeNotice = useCallback(() => {
+    // Closing the toast from the keyboard would otherwise leave focus on the page body.
+    if (document.activeElement?.closest('[data-toast]') && keyboardFocus())
+      focusRow(listRef.current, removedAt.current, headingRef.current);
+    setNotice(null);
+  }, []);
   const closeRemove = useCallback(() => setRemoving(null), []);
+
+  useEffect(() => {
+    if (notice?.kind === 'removed' && notice.focusUndo) undoRef.current?.focus();
+  }, [notice]);
+
+  // After Undo puts a card back, focus it once it is in the list.
+  useEffect(() => {
+    if (focusAfterRender.current === null) return;
+    focusRow(listRef.current, focusAfterRender.current, headingRef.current);
+    focusAfterRender.current = null;
+  }, [items]);
 
   function insertAt(item: WishlistItem, index: number) {
     setItems((list) => [...list.slice(0, index), item, ...list.slice(index)]);
   }
 
   function remove(item: WishlistItem) {
+    const focusUndo = keyboardFocus();
     setRemoving(null);
     const index = items.findIndex((row) => row.id === item.id);
+    removedAt.current = index;
     setItems((list) => list.filter((row) => row.id !== item.id));
-    setNotice({ kind: 'removed', item, index });
+    setNotice({ kind: 'removed', item, index, focusUndo });
     if (preview) return;
     const request = removeWishlistItem(item.id).catch((error: unknown) => {
       // 404: already gone (removed in another tab), which is what we wanted.
@@ -60,9 +95,11 @@ export function WishlistPage() {
   }
 
   async function undo(item: WishlistItem, index: number) {
+    const refocus = keyboardFocus();
     setNotice(null);
     if (preview) {
       insertAt(item, index);
+      if (refocus) focusAfterRender.current = index;
       return;
     }
     try {
@@ -72,9 +109,11 @@ export function WishlistPage() {
     }
     try {
       insertAt(await addToWishlist(wishlistInput(item)), index);
+      if (refocus) focusAfterRender.current = index;
       // The re-added row may have a new id, which the counts do not know yet.
       liveNearby.refresh();
     } catch {
+      if (refocus) focusRow(listRef.current, index, headingRef.current);
       setNotice({
         kind: 'error',
         text: `Couldn’t put ${item.card.name} back. Add it again from its card page.`,
@@ -106,7 +145,9 @@ export function WishlistPage() {
     <section className="max-w-[1080px]">
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="!mb-1">Wishlist</h1>
+          <h1 ref={headingRef} tabIndex={-1} className="!mb-1 focus:outline-none">
+            Wishlist
+          </h1>
           {countText && (
             <p role="status" className="text-muted">
               {countText}
@@ -203,7 +244,7 @@ export function WishlistPage() {
                 {hasMore ? '+' : ''}
               </span>
             </h2>
-            <ul className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
+            <ul ref={listRef} className="mt-3 grid grid-cols-1 gap-3 md:grid-cols-2">
               {items.map((item) => (
                 <li key={item.id}>
                   <WishlistRow
@@ -247,6 +288,7 @@ export function WishlistPage() {
           detail={`${notice.item.card.name} · ${printingOf(notice.item) ?? 'Any printing'} · Want ${notice.item.quantity}`}
           action={
             <button
+              ref={undoRef}
               type="button"
               onClick={() => void undo(notice.item, notice.index)}
               className="text-sm font-semibold text-violet-bright hover:underline"

@@ -153,7 +153,7 @@ export function FixLineSheet({
           )}
         </fieldset>
 
-        <p className="mt-3 text-sm text-subtle">
+        <p className="mt-3 text-sm text-muted">
           The line keeps its quantity ({quantity}). Without a set code it imports as Any printing.
         </p>
 

@@ -68,7 +68,7 @@ export function ImportPage() {
   const fixAbort = useRef<AbortController | null>(null);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const firstRender = useRef(true);
+  const shownStep = useRef(stage.step);
   const countId = useId();
 
   const counts = useMemo(() => countDecklist(text), [text]);
@@ -76,11 +76,11 @@ export function ImportPage() {
   const matchedCards = matched.reduce((sum, l) => sum + (l.quantity ?? 0), 0);
 
   // Move focus to the new step's heading, so keyboard and screen reader users start there.
+  // Compared with the last step rather than a "first render" flag, which StrictMode's
+  // second effect run would clear, focusing the heading on page load.
   useEffect(() => {
-    if (firstRender.current) {
-      firstRender.current = false;
-      return;
-    }
+    if (shownStep.current === stage.step) return;
+    shownStep.current = stage.step;
     headingRef.current?.focus();
   }, [stage.step]);
 

@@ -433,7 +433,7 @@ function UnresolvedRow({
             type="button"
             disabled={locked}
             onClick={() => onUse(suggestion)}
-            aria-label={`Use ${suggestion} for line ${line.line}`}
+            aria-label={`Use it: ${suggestion}, line ${line.line}`}
             className="button button-secondary min-h-[40px] shrink-0 px-4 disabled:cursor-not-allowed disabled:opacity-50"
           >
             <Icon
@@ -462,7 +462,7 @@ function UnresolvedRow({
           type="button"
           disabled={locked}
           onClick={onSearch}
-          aria-label={`Search for the card on line ${line.line}`}
+          aria-label={`Search card for line ${line.line}`}
           className={action}
         >
           <Icon name="search" className="h-4 w-4" />

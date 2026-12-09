@@ -204,7 +204,7 @@ function CardDetails({ oracleId }: { oracleId: string }) {
             </div>
           )}
 
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-[rgba(11,12,17,.88)] px-4 py-3 backdrop-blur-xl lg:static lg:mt-6 lg:flex lg:flex-row-reverse lg:items-center lg:justify-end lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+          <div className="bottom-bar-mobile fixed inset-x-0 bottom-0 z-20 border-t border-line bg-[rgba(11,12,17,.88)] px-4 py-3 backdrop-blur-xl lg:static lg:mt-6 lg:flex lg:flex-row-reverse lg:items-center lg:justify-end lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
             <p className="mb-2 truncate text-sm text-muted lg:mb-0" aria-live="polite">
               Selected: {printingLabel(selected)}
             </p>

@@ -11,7 +11,8 @@
   --bg: #090a0e;
   --ink: #f7f7fb;
   --muted: #a3a6b2;
-  --subtle: #777b88;
+  /* Light enough for 4.5:1 on panels and dialogs (WCAG AA for small text). */
+  --subtle: #8c909c;
   --glass-fill: rgba(31, 33, 42, 0.52);
   --glass-fill-strong: rgba(34, 36, 46, 0.82);
   --glass-highlight: rgba(255, 255, 255, 0.16);
@@ -143,6 +144,34 @@ select:focus-visible {
   outline: 2px solid rgba(190, 179, 255, 0.96);
   outline-offset: 3px;
 }
+/* First stop for keyboard users: jumps past the header and the navigation. */
+.skip-link {
+  position: absolute;
+  z-index: 50;
+  top: -4rem;
+  left: 1rem;
+  padding: 0.6rem 1rem;
+  border: 1px solid var(--stroke-strong);
+  border-radius: var(--radius-sm);
+  background: #15161d;
+  color: var(--ink);
+  font-weight: 600;
+}
+.skip-link:focus {
+  top: 0.75rem;
+}
+main:focus {
+  outline: none;
+}
+/* Action bars stuck to the bottom of the screen must not hide the focused control. */
+html:has(.bottom-bar) {
+  scroll-padding-bottom: 9rem;
+}
+@media (max-width: 1023.98px) {
+  html:has(.bottom-bar-mobile) {
+    scroll-padding-bottom: 8rem;
+  }
+}
 @media (max-width: 720px) {
   .frame {
     display: block;
@@ -242,7 +271,8 @@ select:focus-visible {
   .button-primary {
     color: white;
     border: 1px solid rgba(201, 193, 255, 0.29);
-    background: linear-gradient(155deg, #9483ff 0%, #7460ec 58%, #6654d9 100%);
+    /* Every stop keeps white text at 4.5:1 or more. */
+    background: linear-gradient(155deg, #7460ec 0%, #6852de 58%, #5c4acc 100%);
     box-shadow:
       inset 0 1px rgba(255, 255, 255, 0.38),
       0 9px 22px rgba(76, 59, 189, 0.22);
