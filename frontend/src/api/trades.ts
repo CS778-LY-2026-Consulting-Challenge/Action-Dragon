@@ -10,11 +10,12 @@ export interface TradeRequest {
   requester: { displayName: string };
   owner: { displayName: string };
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED' | 'CANCELLED';
+  viewerStatus: TradeRequest['status'];
+  itemUnavailable?: boolean;
   createdAt: string;
 }
 
 export interface TradeDetails extends TradeRequest {
-  viewerStatus: TradeRequest['status'];
   viewerCompletedAt: string | null;
   canSelectVenue: boolean;
   canCancel: boolean;

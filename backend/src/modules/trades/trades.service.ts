@@ -20,6 +20,14 @@ const tradeSelect = {
   requester: { select: publicUser },
   owner: { select: publicUser },
   itemId: true,
+  item: {
+    select: {
+      archivedAt: true,
+      tradeQuantity: true,
+      collection: { select: { archivedAt: true } },
+      _count: { select: { trades: { where: { status: 'ACCEPTED' } } } },
+    },
+  },
   cardName: true,
   quantity: true,
   status: true,
@@ -33,12 +41,20 @@ const tradeSelect = {
 
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
-function tradeView({ requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow, userId: string) {
+function tradeView(
+  { item, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
+  userId: string,
+) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
   const viewerCompletedAt = confirmation ?? trade.completedAt;
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
+    itemUnavailable:
+      trade.status === 'PENDING' &&
+      (item.archivedAt !== null ||
+        item.collection.archivedAt !== null ||
+        item._count.trades >= item.tradeQuantity),
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
     canSelectVenue: beforeReceipt,
@@ -125,7 +141,10 @@ export class TradesService {
           WHERE i.id = ${itemId}::uuid AND i.archived_at IS NULL AND c.archived_at IS NULL
           ${ownerId ? Prisma.sql`FOR NO KEY UPDATE OF i` : Prisma.sql`FOR SHARE OF i`} FOR SHARE OF c
         `;
-    if (!item) throw new NotFoundException('Item not found');
+    if (!item) {
+      if (ownerId) throw new ConflictException('The requested card is no longer available');
+      throw new NotFoundException('Item not found');
+    }
     if (ownerId && item.ownerId !== ownerId) throw new ConflictException('Item owner has changed');
     if (item.ownerId === requesterId) throw new BadRequestException('Cannot request your own item');
 

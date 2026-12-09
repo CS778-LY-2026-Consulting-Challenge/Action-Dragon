@@ -9,7 +9,7 @@ import {
   type TradeDetails,
 } from '../../api/trades';
 import { VenuePicker } from './VenuePicker';
-import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
+import { tradeDisplayStatus, TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
 
 export function TradeDetailsPage() {
   const { id = '' } = useParams();
@@ -63,7 +63,6 @@ function Details({ id }: { id: string }) {
   }, [id, attempt]);
 
   const current = result && 'trade' in result ? result.trade : null;
-  const waitingForPartner = current?.status === 'ACCEPTED' && current.viewerStatus === 'COMPLETED';
   const refreshOpenTrade =
     (current?.status === 'PENDING' || current?.status === 'ACCEPTED') && !busy;
   useEffect(() => {
@@ -127,6 +126,7 @@ function Details({ id }: { id: string }) {
   }
 
   const { trade } = result;
+  const displayStatus = tradeDisplayStatus(trade);
   const participant = user && (user.id === trade.owner.id || user.id === trade.requester.id);
   return (
     <article className="glass-panel space-y-6 p-5 sm:p-7">
@@ -134,10 +134,11 @@ function Details({ id }: { id: string }) {
         <h2 className="min-w-0 break-words text-xl font-semibold">
           {trade.cardName} <span className="text-base text-muted">×{trade.quantity}</span>
         </h2>
-        <TradeStatusBadge
-          status={waitingForPartner ? 'COMPLETED' : trade.status}
-          label={waitingForPartner ? 'Receipt confirmed' : undefined}
-        />
+        <div role="status">
+          <div role="status">
+            <TradeStatusBadge status={displayStatus} />
+          </div>
+        </div>
       </div>
       <dl className="grid gap-5 border-y border-white/10 py-5 sm:grid-cols-2">
         <Field label="Requester">{trade.requester.displayName}</Field>
@@ -162,7 +163,7 @@ function Details({ id }: { id: string }) {
             <TradeTime value={trade.respondedAt} />
           </Field>
         )}
-        {waitingForPartner && trade.viewerCompletedAt && (
+        {displayStatus === 'WAITING_FOR_PARTNER' && trade.viewerCompletedAt && (
           <Field label="You confirmed receipt">
             <TradeTime value={trade.viewerCompletedAt} />
           </Field>
@@ -174,43 +175,41 @@ function Details({ id }: { id: string }) {
         )}
       </dl>
       {error && <p role="alert">{error}</p>}
-      {trade.status === 'ACCEPTED' &&
-        participant &&
-        (waitingForPartner ? (
-          <p role="status">Waiting for the other player to confirm.</p>
-        ) : (
-          <div className="flex flex-wrap gap-3" aria-busy={busy}>
+      {displayStatus === 'ACCEPTED' && participant && (
+        <div className="flex flex-wrap gap-3" aria-busy={busy}>
+          <button
+            className="button button-primary"
+            disabled={busy}
+            onClick={() => save({ status: 'COMPLETED' })}
+          >
+            {pendingChange && 'status' in pendingChange && pendingChange.status === 'COMPLETED'
+              ? 'Confirming…'
+              : 'Received'}
+          </button>
+          {trade.canCancel && (
             <button
-              className="button button-primary"
+              className="button button-secondary"
               disabled={busy}
-              onClick={() => save({ status: 'COMPLETED' })}
+              onClick={() => save({ status: 'CANCELLED' })}
             >
-              {pendingChange && 'status' in pendingChange && pendingChange.status === 'COMPLETED'
-                ? 'Confirming…'
-                : 'Received'}
+              Cancel trade
             </button>
-            {trade.canCancel && (
-              <button
-                className="button button-secondary"
-                disabled={busy}
-                onClick={() => save({ status: 'CANCELLED' })}
-              >
-                Cancel trade
-              </button>
-            )}
-          </div>
-        ))}
+          )}
+        </div>
+      )}
       {trade.status === 'PENDING' && user && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
           {user.id === trade.owner.id && (
             <>
-              <button
-                className="button button-primary"
-                disabled={busy}
-                onClick={() => save({ status: 'ACCEPTED' })}
-              >
-                Accept
-              </button>
+              {displayStatus === 'PENDING' && (
+                <button
+                  className="button button-primary"
+                  disabled={busy}
+                  onClick={() => save({ status: 'ACCEPTED' })}
+                >
+                  Accept
+                </button>
+              )}
               <button
                 className="button button-secondary"
                 disabled={busy}
