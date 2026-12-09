@@ -820,7 +820,7 @@ describe('/api/trades/requests', () => {
         cardName: 'Trade test card',
         tradeQuantity: 1,
         areaName: areaId,
-        distanceBand: '0–5 km',
+        distanceBand: 'under 500 m',
         owner: { id: ownerId, displayName: 'Trade test', avatarUrl: null },
       });
       const one = await page({ limit: 1, wishlistItemId: printing });
