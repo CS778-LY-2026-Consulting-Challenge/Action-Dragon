@@ -1,6 +1,6 @@
 const colours: Record<string, string> = {
   W: 'bg-[#f8f1d8] text-[#16171d]',
-  U: 'bg-sky-600 text-white',
+  U: 'bg-sky-700 text-white',
   B: 'bg-[#2b2a33] text-white ring-1 ring-inset ring-white/20',
   R: 'bg-red-600 text-white',
   G: 'bg-green-700 text-white',

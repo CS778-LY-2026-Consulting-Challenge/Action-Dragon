@@ -1,9 +1,31 @@
 # Action Dragon 系统集成报告
 
+## 2026-12-10 · 迁移分支合并回归
+
+共同基准 4b2393c，个人提交 cc0314b，团队提交 2608df9。仅 bruno/README.md 出现文本冲突，保留个人库存验证和团队场所用例。API 合同自动合并后，另行核对状态、权限、库存和 Home 统计。原有报告及性能数据保留为历史证据。
+
+- 独立库 action_dragon_personal_test_0fa2e0909a8c，8 项迁移及校验和通过。跨模块 HTTP 125 次请求检查，含为 Bruno 准备独立决策请求的调用。Bruno 28/28，planned 的 11 份模板未运行。
+- 后端单元测试 79/79，前端 Node 测试 4/4。独立数据库的 Auth、Cards、Import、Trades、Items 五个 HTTP 套件共 58/58。前后端类型检查、Lint 和构建均通过。
+- [交易完成与 Home 对照](e2e-test-report.md)记录 API 和 Edge 的数据来源。首次合并试跑中，交割耗尽了原本供 Bruno 取消请求使用的可交易数量，后续新建请求正确返回 409。改用 A 已有的独立 PENDING 请求并先检查请求人和状态，未修改业务校验。
+- 交易请求和库存由真实 HTTP 及数据库核对。浏览器覆盖密码登录、聊天、轮询、断网恢复、会话隔离、添加持卡、接受、保存地点、两次确认及首页读回。测试中的开发预览单独检查，不作为真实交易证据。
+
+### 复跑方式
+
+从仓库根目录执行 `npm run build --prefix backend`。在同一终端把 BRU_CLI 指向现有 @usebruno/cli/bin/bru.js，并把 PLAYWRIGHT_MODULE 指向现有 playwright 或 playwright-core 包目录。未提供前者会跳过 Bruno，未提供后者会跳过 Edge。准备程序只接受本机 action_dragon 配置，并新建随机名称的隔离数据库。需要本机创建测试库权限，不运行 reset。
+
+```powershell
+Push-Location backend
+try {
+  node test/prepare-personal-db.cjs
+  if ($LASTEXITCODE -ne 0) { throw 'Integration regression failed' }
+} finally { Pop-Location }
+```
+
+以下日期更早的记录仅描述当时版本。
+
 ## 2026-12-08 · sprint1 edd5d63 与本地 735e55d
 
 独立库 Trade 15/15、Items 11/11，Bruno 26/26。A/B/C 从登录、库存、意向、匹配走到接受、聊天和 Home；完成接口返回 400。Edge 验证登录、首页、聊天和隔离。源码已同步到工作区，尚未记录 Git 合并。详见 [业务验收](e2e-test-report.md) 与 [性能结果](performance-report.md)。
-
 
 ## 2026-12-07 复验
 

@@ -271,7 +271,7 @@ async function run() {
         ),
       );
 
-    // No item-create route yet: inject a stock change only into this run's fixture DB.
+    // Direct fixture mutation isolates the dashboard read path from the Items API.
     const addition = await db.item.create({
       data: {
         collectionId: id(30),
@@ -317,7 +317,7 @@ async function run() {
         }),
     );
 
-    // POST /items currently uses the seed owner's ID. Exercise its supported path only.
+    // Verify duplicate increments for the authenticated owner.
     const itemBody = { cardId: id(20), collectionId: id(30), language: 'it', quantity: 2 };
     const newItem = await check('/items', 201, { method: 'POST', cookie: A, body: itemBody });
     const more = await check('/items', 200, { method: 'POST', cookie: A, body: itemBody });
@@ -327,13 +327,104 @@ async function run() {
     assert.equal((await check(dash, 200, { cookie: A })).totalCards, me.totalCards + 4);
     assert.equal((await check(dash, 200, { cookie: B })).totalCards, 6);
 
+    // Complete the real C → B request above. No seeded COMPLETED row counts as a transfer.
+    const detail = '/trades/requests/' + created.id;
+    const change = (cookie, body, status = 200) =>
+      check(detail, status, { cookie, method: 'PATCH', body });
+    const complete = { status: 'COMPLETED' };
+    async function verifySettlement(label, settled) {
+      const summary = [];
+      for (const [cookie, cards, open] of [
+        [A, 25, 1],
+        [B, settled ? 5 : 6, settled ? 1 : 2],
+        [C, settled ? 1 : 0, settled ? 0 : 1],
+      ]) {
+        const home = await check(dash, 200, { cookie });
+        const lots = await check('/items', 200, { cookie });
+        assert.equal(lots.nextCursor, null);
+        assert.deepEqual([home.totalCards, home.openRequests], [cards, open]);
+        assert.equal(
+          lots.items.reduce((sum, row) => sum + row.quantity, 0),
+          cards,
+        );
+        if (cookie === B) {
+          const source = lots.items.find((row) => row.id === created.itemId);
+          assert.deepEqual([source.quantity, source.tradeQuantity], settled ? [2, 0] : [3, 1]);
+          assert.equal(
+            home.recentItems.find((row) => row.id === source.id).quantity,
+            source.quantity,
+          );
+        }
+        if (cookie === C) {
+          assert.equal(home.recentItems.length, settled ? 1 : 0);
+          if (settled) {
+            const [received] = lots.items;
+            assert.deepEqual(
+              [received.cardId, received.quantity, received.tradeQuantity],
+              [id(20), 1, 0],
+            );
+            assert.equal(home.recentItems[0].id, received.id);
+          }
+        }
+        summary.push([home.totalCards, home.openRequests]);
+      }
+      console.log('PASS settlement', label, 'A/B/C [cards,open]', JSON.stringify(summary));
+    }
+    await verifySettlement('pending', false);
+    await change(A, complete, 404);
+    await change(C, complete, 409);
+    assert.equal((await change(B, { status: 'ACCEPTED' })).status, 'ACCEPTED');
+    assert.equal((await change(C, { venueId: id(2) })).venue.id, id(2));
+    await check(newRoom, 201, {
+      cookie: B,
+      method: 'POST',
+      body: { content: 'Meet at the library' },
+    });
+    await verifySettlement('accepted', false);
+    const firstReceipt = await change(C, complete);
+    assert.deepEqual(
+      [
+        firstReceipt.status,
+        firstReceipt.viewerStatus,
+        firstReceipt.completedAt,
+        firstReceipt.canSelectVenue,
+      ],
+      ['ACCEPTED', 'COMPLETED', null, false],
+    );
+    assert.ok(firstReceipt.viewerCompletedAt);
+    assert.equal((await change(C, complete)).viewerCompletedAt, firstReceipt.viewerCompletedAt);
+    assert.equal((await check(detail, 200, { cookie: B })).viewerStatus, 'ACCEPTED');
+    await change(B, { status: 'CANCELLED' }, 409);
+    await change(B, { venueId: id(2) }, 409);
+    await verifySettlement('one receipt + retry', false);
+    const closed = await change(B, complete);
+    assert.equal(closed.status, 'COMPLETED');
+    assert.ok(closed.completedAt);
+    await verifySettlement('both receipts', true);
+    for (const cookie of [C, B]) {
+      const retry = await change(cookie, complete);
+      assert.deepEqual(
+        [retry.status, retry.completedAt, retry.venue.id],
+        ['COMPLETED', closed.completedAt, id(2)],
+      );
+    }
+    await check(newRoom, 409, { cookie: B, method: 'POST', body: { content: 'closed' } });
+    assert.deepEqual(
+      (await check(newRoom, 200, { cookie: C })).items.map((m) => m.content),
+      ['Meet at the library'],
+    );
+    await verifySettlement('closed retries', true);
+
     if (process.env.BRU_CLI) {
       // Bruno signs in as A. Each decision needs a separate pending request.
       const makePending = (cookie, itemId) =>
         check('/trades/requests', 201, { cookie, method: 'POST', body: { itemId } });
       const accept = await makePending(B, id(101));
       const decline = await makePending(B, id(102));
-      const cancel = await makePending(A, id(41));
+      // A already has a pending request for B's second lot. The first lot is now sold out.
+      const cancel = await check('/trades/requests/' + id(61), 200, { cookie: A });
+      assert.equal(cancel.status, 'PENDING');
+      assert.equal(cancel.requester.id, id(10));
       const bruno = spawnSync(
         process.execPath,
         [

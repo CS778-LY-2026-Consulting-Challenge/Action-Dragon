@@ -134,7 +134,7 @@ export function PrintingTag({ specific }: { specific: boolean }) {
 /** Buttons for the step, kept in view at the bottom of the screen. */
 export function ActionBar({ note, children }: { note?: ReactNode; children: ReactNode }) {
   return (
-    <div className="sticky bottom-0 z-20 -mx-4 mt-8 border-t border-line bg-[rgba(11,12,17,.86)] px-4 pb-4 pt-3 backdrop-blur-xl sm:mx-0 sm:rounded-t-2xl sm:border-x">
+    <div className="bottom-bar sticky bottom-0 z-20 -mx-4 mt-8 border-t border-line bg-[rgba(11,12,17,.86)] px-4 pb-4 pt-3 backdrop-blur-xl sm:mx-0 sm:rounded-t-2xl sm:border-x">
       {note && <p className="mb-3 text-sm text-muted">{note}</p>}
       <div className="flex gap-3 [&>*]:flex-1">{children}</div>
     </div>

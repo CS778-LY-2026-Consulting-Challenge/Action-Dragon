@@ -164,6 +164,7 @@ async function prepare() {
       'test/cards.http.spec.ts',
       'test/import.http.spec.ts',
       'test/trades.http.spec.ts',
+      'test/items.http.spec.ts',
       '--runInBand',
     ],
     { env, stdio: 'inherit' },
@@ -176,7 +177,7 @@ async function prepare() {
     });
     if (browser.status !== 0) throw Error('Email session and browser chat verification failed');
   }
-  if (suites.status !== 0) throw Error('Auth/Cards/Import/Trades HTTP suites failed');
+  if (suites.status !== 0) throw Error('Auth/Cards/Import/Trades/Items HTTP suites failed');
 }
 prepare().catch((e) => {
   console.error(e.message);

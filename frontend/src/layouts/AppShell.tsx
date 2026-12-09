@@ -1,3 +1,4 @@
+import { useRef } from 'react';
 import { NavLink, Outlet, Link } from 'react-router-dom';
 import { useHealth } from '../hooks/useHealth';
 import { LoadingState, ErrorState } from '../components/States';
@@ -30,6 +31,7 @@ const groups = [
 export function AppShell() {
   const health = useHealth();
   const auth = useAuth();
+  const mainRef = useRef<HTMLElement>(null);
   const nav = auth.user
     ? groups
     : groups.map((group) =>
@@ -45,6 +47,17 @@ export function AppShell() {
       );
   return (
     <div className="app">
+      {/* Focuses main directly: following #main would add a history entry and drop page state. */}
+      <a
+        href="#main"
+        className="skip-link"
+        onClick={(event) => {
+          event.preventDefault();
+          mainRef.current?.focus();
+        }}
+      >
+        Skip to main content
+      </a>
       <header>
         <Link to="/" className="brand">
           Action Dragon
@@ -83,7 +96,7 @@ export function AppShell() {
           ))}
         </nav>
         {/* A new key when the account changes, so every page reloads its data for that account. */}
-        <main key={auth.user?.id ?? 'guest'}>
+        <main id="main" ref={mainRef} tabIndex={-1} key={auth.user?.id ?? 'guest'}>
           {auth.status === 'loading' ? (
             <p role="status" className="text-muted">
               Loading…

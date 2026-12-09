@@ -6,9 +6,10 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, TradeStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
+import { assertRequestedCard, transferTradeCopy } from './transfer-trade-copy';
 
 import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
 
@@ -19,19 +20,46 @@ const tradeSelect = {
   requester: { select: publicUser },
   owner: { select: publicUser },
   itemId: true,
-  item: { select: { card: { select: { name: true } } } },
+  item: {
+    select: {
+      archivedAt: true,
+      tradeQuantity: true,
+      collection: { select: { archivedAt: true } },
+      _count: { select: { trades: { where: { status: 'ACCEPTED' } } } },
+    },
+  },
+  cardName: true,
   quantity: true,
   status: true,
-  venue: { select: { id: true, name: true } },
+  venue: { select: { id: true, name: true, address: true } },
   createdAt: true,
   respondedAt: true,
   completedAt: true,
+  requesterCompletedAt: true,
+  ownerCompletedAt: true,
 } satisfies Prisma.TradeRequestSelect;
 
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
-function tradeView({ item, ...trade }: TradeRow) {
-  return { ...trade, cardName: item.card.name };
+function tradeView(
+  { item, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
+  userId: string,
+) {
+  const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
+  const viewerCompletedAt = confirmation ?? trade.completedAt;
+  const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
+  return {
+    ...trade,
+    itemUnavailable:
+      trade.status === 'PENDING' &&
+      (item.archivedAt !== null ||
+        item.collection.archivedAt !== null ||
+        item._count.trades >= item.tradeQuantity),
+    viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
+    viewerCompletedAt,
+    canSelectVenue: beforeReceipt,
+    canCancel: beforeReceipt || (trade.status === 'PENDING' && userId === trade.requester.id),
+  };
 }
 
 function requireAccountId(userId: string) {
@@ -86,7 +114,7 @@ export class TradesService {
       rows.length > limit
         ? Buffer.from(last.createdAt.toISOString() + '/' + last.id).toString('base64url')
         : null;
-    return { items: page.map(tradeView), nextCursor };
+    return { items: page.map((row) => tradeView(row, id)), nextCursor };
   }
 
   async detail(userId: string, tradeId: string) {
@@ -97,7 +125,7 @@ export class TradesService {
       select: tradeSelect,
     });
     if (!trade) throw new NotFoundException('Trade request not found');
-    return tradeView(trade);
+    return tradeView(trade, id);
   }
 
   private async availableItem(
@@ -113,7 +141,10 @@ export class TradesService {
           WHERE i.id = ${itemId}::uuid AND i.archived_at IS NULL AND c.archived_at IS NULL
           ${ownerId ? Prisma.sql`FOR NO KEY UPDATE OF i` : Prisma.sql`FOR SHARE OF i`} FOR SHARE OF c
         `;
-    if (!item) throw new NotFoundException('Item not found');
+    if (!item) {
+      if (ownerId) throw new ConflictException('The requested card is no longer available');
+      throw new NotFoundException('Item not found');
+    }
     if (ownerId && item.ownerId !== ownerId) throw new ConflictException('Item owner has changed');
     if (item.ownerId === requesterId) throw new BadRequestException('Cannot request your own item');
 
@@ -125,33 +156,77 @@ export class TradesService {
     return item;
   }
 
-  async update(userId: string, tradeId: string, status: UpdateTradeRequestDto['status']) {
+  async update(userId: string, tradeId: string, { status, venueId }: UpdateTradeRequestDto) {
     requireAccountId(userId);
+    if ((status === undefined) === (venueId === undefined))
+      throw new BadRequestException('Send either status or venueId');
     return this.db.$transaction(
       async (tx) => {
         const { id } = await this.databaseUser(tx, userId);
-        const trade = await tx.tradeRequest.findFirst({
-          where: { id: tradeId, OR: [{ requesterId: id }, { ownerId: id }] },
-        });
+        // Serialize both confirmations and cancellation, including concurrent retries.
+        const [trade] = await tx.$queryRaw<
+          {
+            requesterId: string;
+            ownerId: string;
+            itemId: string;
+            status: TradeStatus;
+            ownerCompletedAt: Date | null;
+            requesterCompletedAt: Date | null;
+          }[]
+        >`
+          SELECT requester_id AS "requesterId", owner_id AS "ownerId", item_id AS "itemId",
+                 status, owner_completed_at AS "ownerCompletedAt", requester_completed_at AS "requesterCompletedAt"
+          FROM trade_requests WHERE id = ${tradeId}::uuid AND ${id}::uuid IN (requester_id, owner_id)
+          FOR NO KEY UPDATE
+        `;
         if (!trade) throw new NotFoundException('Trade request not found');
-        const actor = status === 'CANCELLED' ? trade.requesterId : trade.ownerId;
-        if (id !== actor) throw new ForbiddenException('You cannot perform this action');
-        if (trade.status !== 'PENDING') throw new ConflictException('Request is no longer pending');
-        if (status === 'ACCEPTED')
-          await this.availableItem(tx, trade.itemId, trade.requesterId, id);
-
-        // A competing response or cancellation must never overwrite the first decision.
-        const { count } = await tx.tradeRequest.updateMany({
-          where: { id: tradeId, status: 'PENDING' },
-          data: { status, respondedAt: status === 'CANCELLED' ? null : new Date() },
-        });
-        if (!count) throw new ConflictException('Request is no longer pending');
-        return tradeView(
-          await tx.tradeRequest.findUniqueOrThrow({
-            where: { id: tradeId },
-            select: tradeSelect,
-          }),
-        );
+        const now = new Date();
+        let data: Prisma.TradeRequestUpdateInput | undefined;
+        if (venueId !== undefined) {
+          if (trade.status !== 'ACCEPTED' || trade.ownerCompletedAt || trade.requesterCompletedAt)
+            throw new ConflictException(
+              'Choose a venue after acceptance and before confirming receipt',
+            );
+          const venues = await tx.$queryRaw<{ id: string }[]>`
+            SELECT id FROM venues WHERE id = ${venueId}::uuid AND is_active FOR SHARE
+          `;
+          if (!venues.length) throw new NotFoundException('Public venue is unavailable');
+          data = { venue: { connect: { id: venueId } } };
+        } else if (status === 'COMPLETED') {
+          const owner = id === trade.ownerId;
+          if (trade.status !== 'ACCEPTED' && trade.status !== 'COMPLETED')
+            throw new ConflictException('Only accepted trades can be completed');
+          if (
+            trade.status === 'ACCEPTED' &&
+            !(owner ? trade.ownerCompletedAt : trade.requesterCompletedAt)
+          ) {
+            data = owner ? { ownerCompletedAt: now } : { requesterCompletedAt: now };
+            if (owner ? trade.requesterCompletedAt : trade.ownerCompletedAt) {
+              await transferTradeCopy(tx, tradeId, trade);
+              data.status = 'COMPLETED';
+              data.completedAt = now;
+            }
+          }
+        } else if (status === 'CANCELLED' && trade.status === 'ACCEPTED') {
+          if (trade.ownerCompletedAt || trade.requesterCompletedAt)
+            throw new ConflictException('Completion confirmation has already started');
+          data = { status };
+        } else {
+          if (trade.status !== 'PENDING')
+            throw new ConflictException('Request is no longer pending');
+          const actor = status === 'CANCELLED' ? trade.requesterId : trade.ownerId;
+          if (id !== actor) throw new ForbiddenException('You cannot perform this action');
+          if (status === 'ACCEPTED') {
+            await this.availableItem(tx, trade.itemId, trade.requesterId, id);
+            await assertRequestedCard(tx, tradeId);
+          }
+          data = { status, respondedAt: status === 'CANCELLED' ? null : now };
+        }
+        const args = { where: { id: tradeId }, select: tradeSelect };
+        const row = data
+          ? await tx.tradeRequest.update({ ...args, data })
+          : await tx.tradeRequest.findUniqueOrThrow(args);
+        return tradeView(row, id);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
     );
@@ -168,7 +243,7 @@ export class TradesService {
           data: { requesterId: requester.id, ownerId: item.ownerId, itemId },
           select: tradeSelect,
         });
-        return tradeView(trade);
+        return tradeView(trade, requester.id);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {
