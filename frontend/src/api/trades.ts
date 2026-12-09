@@ -14,9 +14,13 @@ export interface TradeRequest {
 }
 
 export interface TradeDetails extends TradeRequest {
+  viewerStatus: TradeRequest['status'];
+  viewerCompletedAt: string | null;
+  canSelectVenue: boolean;
+  canCancel: boolean;
   owner: { id: string; displayName: string };
   requester: { id: string; displayName: string };
-  venue: { id: string; name: string } | null;
+  venue: { id: string; name: string; address: string } | null;
   respondedAt: string | null;
   completedAt: string | null;
 }
@@ -35,14 +39,36 @@ export function listTradeRequests(
   return request<Page<TradeRequest>>('/trades/requests?' + query, { signal });
 }
 
-export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED';
+export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED' | 'COMPLETED';
 
-export function decideTrade(id: string, status: Decision) {
+export type TradeUpdate = { status: Decision } | { venueId: string };
+
+export function updateTrade(id: string, change: TradeUpdate) {
   return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ status }),
+    body: JSON.stringify(change),
   });
+}
+
+export interface PublicVenue {
+  id: string;
+  name: string;
+  areaId: string;
+  address: string;
+}
+
+export async function listPublicVenues(signal: AbortSignal) {
+  const venues: PublicVenue[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ limit: '100' });
+    if (cursor) query.set('cursor', cursor);
+    const page: Page<PublicVenue> = await request('/venues?' + query, { signal });
+    venues.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return venues.sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
 }
 
 export function requestTrade(itemId: string) {
@@ -64,7 +90,25 @@ export interface Match {
   tradeQuantity: number;
 }
 
-export function listMatches(cursor: string | null, signal: AbortSignal) {
-  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
-  return request<Page<Match>>('/trades/matches' + query, { signal });
+/** Matches for the whole wishlist, or for one wishlist item. */
+export function listMatches(
+  cursor: string | null,
+  signal: AbortSignal,
+  wishlistItemId?: string | null,
+) {
+  const query = new URLSearchParams();
+  if (cursor) query.set('cursor', cursor);
+  if (wishlistItemId) query.set('wishlistItemId', wishlistItemId);
+  const search = query.toString();
+  return request<Page<Match>>('/trades/matches' + (search ? '?' + search : ''), { signal });
+}
+
+export interface MatchCounts {
+  radiusKm: number;
+  /** Wishlist item ID → number of matches. Items with none are left out. */
+  counts: Record<string, number>;
+}
+
+export function countMatches(signal: AbortSignal) {
+  return request<MatchCounts>('/trades/matches/counts', { signal });
 }

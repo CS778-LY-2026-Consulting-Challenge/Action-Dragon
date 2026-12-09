@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { listMatches, type Match } from '../../api/trades';
 import { useAuth } from '../../auth/AuthContext';
@@ -8,11 +8,17 @@ import type { Page } from '../../types/api';
 
 export function NearbyPage() {
   const { user } = useAuth();
+  // Set by a card's "nearby" badge on the Wishlist page.
+  const wishlistItemId = useSearchParams()[0].get('wishlistItemId');
   return (
     <section className="space-y-5">
       <h1>Nearby Matching</h1>
       {user ? (
-        <Matches key={user.id} userId={user.id} />
+        <Matches
+          key={user.id + (wishlistItemId ?? '')}
+          userId={user.id}
+          wishlistItemId={wishlistItemId}
+        />
       ) : (
         <Link to="/login">Sign in to see matches</Link>
       )}
@@ -20,7 +26,7 @@ export function NearbyPage() {
   );
 }
 
-function Matches({ userId }: { userId: string }) {
+function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: string | null }) {
   const [query, setQuery] = useState<{ cursor: string | null }>({ cursor: null });
   const [page, setPage] = useState<Page<Match>>();
   const [loading, setLoading] = useState(true);
@@ -28,7 +34,7 @@ function Matches({ userId }: { userId: string }) {
 
   useEffect(() => {
     const controller = new AbortController();
-    listMatches(query.cursor, controller.signal).then(
+    listMatches(query.cursor, controller.signal, wishlistItemId).then(
       (next) => {
         if (controller.signal.aborted) return;
         setPage((prev) => ({ ...next, items: [...(prev?.items ?? []), ...next.items] }));
@@ -47,11 +53,27 @@ function Matches({ userId }: { userId: string }) {
       },
     );
     return () => controller.abort();
-  }, [query]);
+  }, [query, wishlistItemId]);
 
   const matches = page?.items.filter((m) => m.owner.id !== userId && m.tradeQuantity > 0);
+  // Every match for one wishlist item is the same card, so any row names it.
+  const cardName = matches?.find((m) => m.cardName)?.cardName;
   return (
     <>
+      {wishlistItemId && (
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted">
+          <span>
+            Showing matches for{' '}
+            {cardName ? <strong className="text-ink">{cardName}</strong> : 'one wishlist card'}
+          </span>
+          <Link to="/nearby" className="font-semibold text-violet-bright hover:underline">
+            Show my whole wishlist
+          </Link>
+          <Link to="/wishlist" className="font-semibold text-violet-bright hover:underline">
+            Back to wishlist
+          </Link>
+        </p>
+      )}
       {matches?.map((m) => (
         <article
           key={m.itemId}
@@ -69,7 +91,11 @@ function Matches({ userId }: { userId: string }) {
       {loading && <p role="status">Loading matches…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !matches?.length && !page?.nextCursor && (
-        <p>No cards from your wishlist are available within 25 km.</p>
+        <p>
+          {wishlistItemId
+            ? 'No one within 25 km has this card available right now.'
+            : 'No cards from your wishlist are available within 25 km.'}
+        </p>
       )}
       {!loading && (error || page?.nextCursor) && (
         <button

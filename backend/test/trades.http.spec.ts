@@ -16,8 +16,11 @@ describe('/api/trades/requests', () => {
   const otherRequesterId = randomUUID();
   const ownerId = randomUUID();
   const requesterCollectionId = randomUUID();
-  const collections = [requesterCollectionId];
+  const collections: string[] = [requesterCollectionId];
   const cardId = randomUUID();
+  const replacementCardId = randomUUID();
+  const venueAreaId = randomUUID();
+  const venues = [randomUUID(), randomUUID(), randomUUID()];
   let app: INestApplication;
   let db: PrismaService;
   let jwt: JwtService;
@@ -48,6 +51,24 @@ describe('/api/trades/requests', () => {
     jwt = app.get(JwtService);
     db = app.get(PrismaService);
     await db.$transaction([
+      db.area.create({
+        data: {
+          id: venueAreaId,
+          name: 'Trade venues',
+          city: venueAreaId,
+          latitude: 0,
+          longitude: 0,
+        },
+      }),
+      db.venue.createMany({
+        data: venues.map((id, i) => ({
+          id,
+          name: 'Library ' + i,
+          address: 'Public square ' + i,
+          areaId: venueAreaId,
+          isActive: i < 2,
+        })),
+      }),
       db.user.createMany({
         data: [requesterId, otherRequesterId, ownerId].map((id) => ({
           id,
@@ -76,10 +97,13 @@ describe('/api/trades/requests', () => {
     try {
       if (db)
         await db.$transaction([
+          db.message.deleteMany({ where: { senderId: { in: [ownerId, requesterId] } } }),
           db.tradeRequest.deleteMany({ where: { item: { collectionId: { in: collections } } } }),
+          db.venue.deleteMany({ where: { areaId: venueAreaId } }),
+          db.area.deleteMany({ where: { id: venueAreaId } }),
           db.item.deleteMany({ where: { collectionId: { in: collections } } }),
           db.collection.deleteMany({ where: { id: { in: collections } } }),
-          db.cardCatalog.deleteMany({ where: { id: cardId } }),
+          db.cardCatalog.deleteMany({ where: { id: { in: [cardId, replacementCardId] } } }),
           db.user.deleteMany({ where: { id: { in: [requesterId, otherRequesterId, ownerId] } } }),
         ]);
     } finally {
@@ -216,7 +240,7 @@ describe('/api/trades/requests', () => {
     const { id } = body.data;
     for (const participant of [ownerId, requesterId]) {
       const result = await detail(id, participant).expect(200);
-      expect(result.body.data).toEqual(body.data);
+      expect(result.body.data).toEqual({ ...body.data, canCancel: participant === requesterId });
     }
     const hidden = await detail(id, otherRequesterId).expect(404);
     const missing = await detail(randomUUID(), ownerId).expect(404);
@@ -273,14 +297,15 @@ describe('/api/trades/requests', () => {
       respondedAt: cancelling ? null : expect.any(String),
     });
     await patch(id, 'ACCEPTED', ownerId).expect(409);
-    await patch(id, 'CANCELLED', requesterId).expect(409);
+    if (status !== 'ACCEPTED') await patch(id, 'CANCELLED', requesterId).expect(409);
     expect((await db.tradeRequest.findUniqueOrThrow({ where: { id } })).status).toBe(status);
   });
 
   it('rejects unauthenticated and invalid updates and protects completed trades', async () => {
     const id = await pending((await item()).id);
     await patch(id, 'ACCEPTED').expect(401);
-    await patch(id, 'COMPLETED', ownerId).expect(400);
+    await patch(id, 'UNKNOWN', ownerId).expect(400);
+    await patch(id, 'COMPLETED', ownerId).expect(409);
     const now = new Date();
     await db.tradeRequest.update({
       where: { id },
@@ -288,6 +313,65 @@ describe('/api/trades/requests', () => {
     });
     await patch(id, 'DECLINED', ownerId).expect(409);
     await patch(id, 'CANCELLED', requesterId).expect(409);
+  });
+
+  it('pages public active venues and filters by area', async () => {
+    const get = (query: object) => request(app.getHttpServer()).get('/api/venues').query(query);
+    const [first, second] = venues.slice(0, 2).sort();
+    const query = { areaId: venueAreaId, limit: 1 };
+    const page = (await get(query).expect(200)).body.data;
+    expect(page.items.map((v: { id: string }) => v.id)).toEqual([first]);
+    expect(page.nextCursor).toBe(first);
+    const last = (await get({ ...query, cursor: first }).expect(200)).body.data;
+    expect(last).toMatchObject({ items: [{ id: second, areaId: venueAreaId }], nextCursor: null });
+    expect((await get({ areaId: randomUUID() }).expect(200)).body.data.items).toEqual([]);
+    await get({ limit: 101 }).expect(400);
+    await get({ cursor: 'invalid' }).expect(400);
+  });
+
+  it('lets either participant select an active venue until receipt confirmation begins', async () => {
+    const id = await pending((await item()).id);
+    const path = '/api/trades/requests/' + id;
+    const change = (body: object, user = requesterId) =>
+      request(app.getHttpServer())
+        .patch(path)
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: user }))
+        .send(body);
+    const venue = { venueId: venues[0] };
+    await change(venue).expect(409);
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    for (const body of [
+      {},
+      { venueId: null },
+      { venueId: 'invalid' },
+      { ...venue, status: 'CANCELLED' },
+    ])
+      await change(body).expect(400);
+    await change(venue, otherRequesterId).expect(404);
+    await change({ venueId: venues[2] }).expect(404);
+    await change({ venueId: randomUUID() }).expect(404);
+    expect((await change(venue).expect(200)).body.data).toMatchObject({
+      status: 'ACCEPTED',
+      canSelectVenue: true,
+      venue: { id: venues[0], address: 'Public square 0' },
+    });
+    await change({ venueId: venues[1] }, ownerId).expect(200);
+    const firstReceipt = await patch(id, 'COMPLETED', requesterId).expect(200);
+    expect(firstReceipt.body.data).toMatchObject({
+      canSelectVenue: false,
+      venue: { id: venues[1] },
+    });
+    await change(venue, ownerId).expect(409);
+    await patch(id, 'COMPLETED', ownerId).expect(200);
+    await change(venue).expect(409);
+    expect(
+      (
+        await request(app.getHttpServer())
+          .get(path)
+          .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+          .expect(200)
+      ).body.data,
+    ).toMatchObject({ status: 'COMPLETED', canSelectVenue: false, venue: { id: venues[1] } });
   });
 
   it('rechecks reduced stock and archived items on acceptance', async () => {
@@ -300,6 +384,69 @@ describe('/api/trades/requests', () => {
     await patch(trade, 'CANCELLED', requesterId).expect(200);
   });
 
+  it('pins the requested printing through acceptance, settlement and later inventory edits', async () => {
+    await db.cardCatalog.create({
+      data: {
+        id: replacementCardId,
+        name: 'Replacement',
+        oracleId: randomUUID(),
+        setCode: 'test',
+        collectorNumber: '2',
+      },
+    });
+    const source = await item();
+    const edit = (changes: object) =>
+      request(app.getHttpServer())
+        .patch('/api/items/' + source.id)
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: ownerId }))
+        .send(changes)
+        .expect(200);
+    await edit({ quantity: 2 });
+    const id = await pending(source.id);
+    const detail = () =>
+      request(app.getHttpServer())
+        .get('/api/trades/requests/' + id)
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .expect(200);
+    await edit({ cardId: replacementCardId });
+    await patch(id, 'ACCEPTED', ownerId).expect(409);
+    expect((await detail()).body.data).toMatchObject({
+      cardName: 'Trade test card',
+      status: 'PENDING',
+    });
+
+    await edit({ cardId });
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await patch(id, 'COMPLETED', ownerId).expect(200);
+    // Simulate a stock correction outside the normal item API after the first confirmation.
+    await db.item.update({ where: { id: source.id }, data: { language: 'ja' } });
+    await patch(id, 'COMPLETED', requesterId).expect(409);
+    expect((await detail()).body.data).toMatchObject({
+      status: 'ACCEPTED',
+      viewerCompletedAt: null,
+    });
+    await db.item.update({ where: { id: source.id }, data: { language: null } });
+    await patch(id, 'COMPLETED', requesterId).expect(200);
+
+    await edit({ cardId: replacementCardId });
+    const history = { id, cardName: 'Trade test card', status: 'COMPLETED' };
+    expect((await detail()).body.data).toMatchObject(history);
+    expect(
+      (await list(ownerId, { direction: 'incoming' }).expect(200)).body.data.items,
+    ).toContainEqual(expect.objectContaining(history));
+  });
+
+  it.each([{ finish: 'FOIL' }, { condition: 'LP' }, { language: 'fr' }] as const)(
+    'rejects a changed copy at acceptance (%j)',
+    async (change) => {
+      const source = await item();
+      const id = await pending(source.id);
+      await db.item.update({ where: { id: source.id }, data: change });
+      await patch(id, 'ACCEPTED', ownerId).expect(409);
+      await patch(id, 'CANCELLED', requesterId).expect(200);
+    },
+  );
+
   it('allows only one acceptance for the last copy', async () => {
     const { id } = await item();
     const trades = [await pending(id), await pending(id, otherRequesterId)];
@@ -307,14 +454,182 @@ describe('/api/trades/requests', () => {
     expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
   });
 
-  it('cannot overwrite a concurrent cancellation or acceptance', async () => {
+  it('keeps cancellation final when acceptance races with it', async () => {
     const id = await pending((await item()).id);
     const outcomes = await Promise.all([
       patch(id, 'CANCELLED', requesterId),
       patch(id, 'ACCEPTED', ownerId),
     ]);
-    expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(outcomes[0].status).toBe(200);
+    expect([200, 409]).toContain(outcomes[1].status);
+    expect((await db.tradeRequest.findUniqueOrThrow({ where: { id } })).status).toBe('CANCELLED');
   });
+
+  it.each(['owner', 'requester'])(
+    'records %s confirmation independently and transfers one copy only after both confirm',
+    async (firstRole) => {
+      const itemId = (await item()).id;
+      const id = await pending(itemId);
+      const [first, second] =
+        firstRole === 'owner' ? [ownerId, requesterId] : [requesterId, ownerId];
+      const requesterStock = () =>
+        db.item.findMany({
+          where: { collection: { userId: requesterId } },
+          orderBy: { id: 'asc' },
+          select: { id: true, quantity: true, tradeQuantity: true },
+        });
+      const originalStock = await requesterStock();
+      await patch(id, 'ACCEPTED', ownerId).expect(200);
+      await patch(id, 'COMPLETED', otherRequesterId).expect(404);
+      const confirmed = (await patch(id, 'COMPLETED', first).expect(200)).body.data;
+      expect(confirmed).toMatchObject({
+        status: 'ACCEPTED',
+        viewerStatus: 'COMPLETED',
+        viewerCompletedAt: expect.any(String),
+        completedAt: null,
+      });
+      expect((await patch(id, 'COMPLETED', first).expect(200)).body.data).toEqual(confirmed);
+      for (const actor of [first, second]) {
+        const detail = await request(app.getHttpServer())
+          .get('/api/trades/requests/' + id)
+          .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }))
+          .expect(200);
+        const expected = {
+          id,
+          status: 'ACCEPTED',
+          viewerStatus: actor === first ? 'COMPLETED' : 'ACCEPTED',
+          canCancel: false,
+          viewerCompletedAt: actor === first ? confirmed.viewerCompletedAt : null,
+        };
+        expect(detail.body.data).toMatchObject(expected);
+        expect(
+          (await list(actor, { status: 'ACCEPTED' }).expect(200)).body.data.items,
+        ).toContainEqual(expect.objectContaining(expected));
+      }
+      await patch(id, 'CANCELLED', second).expect(409);
+      const sendMessage = () =>
+        request(app.getHttpServer())
+          .post('/api/trades/requests/' + id + '/messages')
+          .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: second }))
+          .send({ content: 'See you at the library' });
+      await sendMessage().expect(201);
+      await post({ itemId }, otherRequesterId).expect(409);
+      expect(await requesterStock()).toEqual(originalStock);
+      expect(await db.item.findUniqueOrThrow({ where: { id: itemId } })).toMatchObject({
+        quantity: 1,
+        tradeQuantity: 1,
+        archivedAt: null,
+      });
+      const finished = (await patch(id, 'COMPLETED', second).expect(200)).body.data;
+      await sendMessage().expect(409);
+      expect(finished).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(String) });
+      expect((await patch(id, 'COMPLETED', second).expect(200)).body.data).toEqual(finished);
+      expect((await patch(id, 'COMPLETED', first).expect(200)).body.data.viewerCompletedAt).toBe(
+        confirmed.viewerCompletedAt,
+      );
+      expect(await db.item.findUniqueOrThrow({ where: { id: itemId } })).toMatchObject({
+        archivedAt: expect.any(Date),
+        tradeQuantity: 0,
+      });
+      const total = (rows: { quantity: number }[]) =>
+        rows.reduce((sum, row) => sum + row.quantity, 0);
+      expect(total(await requesterStock())).toBe(total(originalStock) + 1);
+      await post({ itemId }, otherRequesterId).expect(404);
+    },
+  );
+
+  it('keeps both confirmations under simultaneous requests', async () => {
+    const source = await item();
+    await db.item.update({
+      where: { id: source.id },
+      data: { quantity: 3, tradeQuantity: 2, language: 'fr', printingConfirmed: true },
+    });
+    const id = await pending(source.id, otherRequesterId);
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await Promise.all(
+      [ownerId, otherRequesterId].map((actor) => patch(id, 'COMPLETED', actor).expect(200)),
+    );
+    const receiving = await db.collection.findFirstOrThrow({ where: { userId: otherRequesterId } });
+    collections.push(receiving.id);
+    expect(await db.item.findMany({ where: { collectionId: receiving.id } })).toEqual([
+      expect.objectContaining({
+        cardId,
+        quantity: 1,
+        tradeQuantity: 0,
+        language: 'fr',
+        printingConfirmed: true,
+      }),
+    ]);
+    expect(await db.item.findUniqueOrThrow({ where: { id: source.id } })).toMatchObject({
+      quantity: 2,
+      tradeQuantity: 1,
+      archivedAt: null,
+    });
+    expect(await db.tradeRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: 'COMPLETED',
+      ownerCompletedAt: expect.any(Date),
+      requesterCompletedAt: expect.any(Date),
+    });
+  });
+
+  it('rolls back the last confirmation if the receiving lot is full and settles on retry', async () => {
+    const { id: itemId } = await item();
+    await db.item.update({ where: { id: itemId }, data: { language: 'de' } });
+    const lot = await db.item.create({
+      data: {
+        collectionId: requesterCollectionId,
+        cardId,
+        language: 'de',
+        quantity: 9999,
+        tradeQuantity: 2,
+      },
+    });
+    const id = await pending(itemId);
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await patch(id, 'COMPLETED', ownerId).expect(200);
+    await patch(id, 'COMPLETED', requesterId).expect(409);
+    expect(await db.tradeRequest.findUniqueOrThrow({ where: { id } })).toMatchObject({
+      status: 'ACCEPTED',
+      requesterCompletedAt: null,
+      completedAt: null,
+    });
+    expect(await db.item.findUniqueOrThrow({ where: { id: itemId } })).toMatchObject({
+      quantity: 1,
+      tradeQuantity: 1,
+      archivedAt: null,
+    });
+    await db.item.update({ where: { id: lot.id }, data: { quantity: 9998 } });
+    await patch(id, 'COMPLETED', requesterId).expect(200);
+    expect(await db.item.findUniqueOrThrow({ where: { id: lot.id } })).toMatchObject({
+      quantity: 9999,
+      tradeQuantity: 2,
+    });
+  });
+
+  it.each(['owner', 'requester'])(
+    'allows the %s to cancel an accepted trade before confirmation',
+    async (role) => {
+      const itemId = (await item()).id;
+      const id = await pending(itemId);
+      expect((await patch(id, 'ACCEPTED', ownerId).expect(200)).body.data.canCancel).toBe(true);
+      await patch(id, 'CANCELLED', otherRequesterId).expect(404);
+      const cancelled = (
+        await patch(id, 'CANCELLED', role === 'owner' ? ownerId : requesterId).expect(200)
+      ).body.data;
+      expect(cancelled).toMatchObject({
+        status: 'CANCELLED',
+        canCancel: false,
+        respondedAt: expect.any(String),
+        completedAt: null,
+      });
+      await patch(id, 'COMPLETED', requesterId).expect(409);
+      await post({ itemId }, otherRequesterId).expect(201);
+      expect(await db.item.findUniqueOrThrow({ where: { id: itemId } })).toMatchObject({
+        quantity: 1,
+        tradeQuantity: 1,
+      });
+    },
+  );
 
   it('keeps both signed-in accounts in sync after each decision', async () => {
     const login = async (id: string) => {
@@ -371,6 +686,23 @@ describe('/api/trades/requests', () => {
         .query(query);
     const page = async (query: Record<string, string | number> = {}) =>
       (await matches(query).expect(200)).body.data;
+    const counts = (query: Record<string, string | number> = {}) =>
+      request(app.getHttpServer())
+        .get('/api/trades/matches/counts')
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: requesterId }))
+        .query(query);
+    const countsOf = async (query: Record<string, string | number> = {}) =>
+      (await counts(query).expect(200)).body.data.counts;
+    // Each badge must equal the length of the list it opens.
+    const expectCountsMatchList = async (query: Record<string, string | number> = {}) => {
+      const expected: Record<string, number> = {};
+      for (const id of [wish, printing]) {
+        const { items } = await page({ ...query, wishlistItemId: id });
+        if (items.length) expected[id] = items.length;
+      }
+      expect(await countsOf(query)).toEqual(expected);
+      return expected;
+    };
     const enable = (id: string, area: string) =>
       db.user.update({
         where: { id },
@@ -381,6 +713,10 @@ describe('/api/trades/requests', () => {
     await matches().expect(403);
     await matches({ radiusKm: 101 }).expect(400);
     await matches({ cursor: 'invalid' }).expect(400);
+    await request(app.getHttpServer()).get('/api/trades/matches/counts').expect(401);
+    await counts().expect(403);
+    await counts({ radiusKm: 0 }).expect(400);
+    await counts({ limit: 5 }).expect(400);
     try {
       await db.area.createMany({
         data: [areaId, far].map((id, n) => ({
@@ -402,10 +738,23 @@ describe('/api/trades/requests', () => {
         ],
       });
       expect((await page()).items).toEqual([]);
+      expect(
+        await counts()
+          .expect(200)
+          .then((r) => r.body.data),
+      ).toEqual({
+        radiusKm: 25,
+        counts: {},
+      });
       await enable(ownerId, far);
       expect((await page()).items).toEqual([]);
+      expect(await countsOf()).toEqual({});
       expect((await page({ radiusKm: 80 })).items.length).toBeGreaterThan(0);
+      const far80 = await expectCountsMatchList({ radiusKm: 80 });
+      expect(far80[wish]).toBeGreaterThan(0);
       await enable(ownerId, areaId);
+      const near = await expectCountsMatchList();
+      expect(near).toEqual(far80);
       expect((await page({ wishlistItemId: randomUUID() })).items).toEqual([]);
       const all = (await page()).items;
       const ids = all.map((m: { itemId: string }) => m.itemId);
@@ -445,8 +794,14 @@ describe('/api/trades/requests', () => {
       expect((await page()).items).not.toContainEqual(
         expect.objectContaining({ itemId: first.id }),
       );
+      // first's only copy is now promised, so both wishlist rows lose that match.
+      expect(await expectCountsMatchList()).toEqual({
+        [wish]: near[wish] - 1,
+        [printing]: near[printing] - 1,
+      });
       await db.user.updateMany({ where: { id: ownerId }, data: { locationOptIn: false } });
       expect((await page()).items).toEqual([]);
+      expect(await countsOf()).toEqual({});
     } finally {
       await db.$transaction([
         db.wishlistItem.deleteMany({ where: { id: { in: [wish, printing] } } }),

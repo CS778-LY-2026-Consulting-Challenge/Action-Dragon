@@ -192,22 +192,30 @@ model WishlistItem {
 }
 
 model TradeRequest {
-  id          String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  requesterId String      @map("requester_id") @db.Uuid
-  ownerId     String      @map("owner_id") @db.Uuid
-  itemId      String      @map("item_id") @db.Uuid
-  quantity    Int         @default(1)
-  status      TradeStatus @default(PENDING)
-  venueId     String?     @map("venue_id") @db.Uuid
-  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt   DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  respondedAt DateTime?   @map("responded_at") @db.Timestamptz(3)
-  completedAt DateTime?   @map("completed_at") @db.Timestamptz(3)
-  requester   User        @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  owner       User        @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  item        Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  venue       Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  messages    Message[]
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  requesterId          String      @map("requester_id") @db.Uuid
+  ownerId              String      @map("owner_id") @db.Uuid
+  itemId               String      @map("item_id") @db.Uuid
+  /// Captured by the insert trigger for every request, including SQL and seed inserts.
+  cardName             String      @default(dbgenerated()) @map("requested_card_name") @db.Text
+  requestedCardId      String      @default(dbgenerated()) @map("requested_card_id") @db.Uuid
+  requestedFinish      Finish      @default(dbgenerated()) @map("requested_finish")
+  requestedCondition   Condition   @default(dbgenerated()) @map("requested_condition")
+  requestedLanguage    String?     @map("requested_language") @db.VarChar(16)
+  quantity             Int         @default(1)
+  status               TradeStatus @default(PENDING)
+  venueId              String?     @map("venue_id") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt            DateTime    @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  respondedAt          DateTime?   @map("responded_at") @db.Timestamptz(3)
+  completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
+  requesterCompletedAt DateTime?   @map("requester_completed_at") @db.Timestamptz(3)
+  ownerCompletedAt     DateTime?   @map("owner_completed_at") @db.Timestamptz(3)
+  requester            User        @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  owner                User        @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  item                 Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  venue                Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  messages             Message[]
 
   @@index([requesterId, status])
   @@index([ownerId, status])

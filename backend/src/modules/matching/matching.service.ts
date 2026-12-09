@@ -1,7 +1,8 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
-import type { MatchQuery } from './matching.controller';
+import type { MatchCountQuery, MatchQuery } from './matching.controller';
 
 interface Match {
   itemId: string;
@@ -14,11 +15,87 @@ interface Match {
   tradeQuantity: number;
 }
 
+/**
+ * Other opted-in users' available lots, with their distance from the caller's
+ * area. Matches and counts share this so a wishlist badge never disagrees with
+ * the list it opens. Rechecks both consents in the same snapshot as the
+ * inventory. Spherical distance uses public area centres; roundoff is clamped
+ * before acos.
+ */
+const nearbyLots = (userId: string) => Prisma.sql`
+  SELECT i.id AS "itemId", k.id AS "cardId", k.oracle_id AS "oracleId", k.name AS "cardName",
+    json_build_object('id', u.id, 'displayName', u.display_name, 'avatarUrl', u.avatar_url) AS owner,
+    a.name AS "areaName",
+    6371 * acos(least(1, greatest(-1,
+      sin(radians(b.latitude))*sin(radians(a.latitude)) +
+      cos(radians(b.latitude))*cos(radians(a.latitude))*cos(radians(a.longitude-b.longitude))
+    ))) AS km,
+    i.trade_quantity - (SELECT count(*)::int FROM trade_requests t
+      WHERE t.item_id=i.id AND t.status='ACCEPTED') AS "tradeQuantity"
+  FROM users me
+  JOIN areas b ON b.id=me.area_id
+  JOIN users u ON u.id<>me.id AND u.location_opt_in
+  JOIN areas a ON a.id=u.area_id
+  JOIN collections c ON c.user_id=u.id AND c.archived_at IS NULL
+  JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL AND i.trade_quantity>0
+  JOIN card_catalog k ON k.id=i.card_id
+  WHERE me.id=${userId}::uuid AND me.location_opt_in
+`;
+
+/** Wishlist row w wants the candidate lot: a specific printing compares cardId, any printing oracleId. */
+const WANTS = Prisma.sql`
+  w.oracle_id=candidates."oracleId" AND (w.card_id IS NULL OR w.card_id=candidates."cardId")
+`;
+
 @Injectable()
 export class MatchingService {
   constructor(private readonly db: PrismaService) {}
 
   async list(userId: string, { wishlistItemId, cursor, radiusKm, limit }: MatchQuery) {
+    await this.assertCanMatch(userId);
+    const rows = await this.db.$queryRaw<Match[]>`
+      WITH candidates AS (${nearbyLots(userId)})
+      SELECT "itemId", "cardId", "cardName", owner, "areaName", "tradeQuantity",
+        (SELECT t.id FROM trade_requests t
+         WHERE t.requester_id=${userId}::uuid AND t.item_id=candidates."itemId"
+           AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
+        CASE WHEN km<=5 THEN '0–5 km' WHEN km<=25 THEN '5–25 km'
+          ELSE '25–100 km' END AS "distanceBand"
+      FROM candidates
+      WHERE km<=${radiusKm} AND "tradeQuantity">0
+        AND (${cursor ?? null}::uuid IS NULL OR "itemId">${cursor ?? null}::uuid)
+        AND EXISTS (
+          SELECT 1 FROM wishlist_items w
+          WHERE w.user_id=${userId}::uuid AND ${WANTS}
+            AND (${wishlistItemId ?? null}::uuid IS NULL OR w.id=${wishlistItemId ?? null}::uuid)
+        )
+      ORDER BY "itemId" LIMIT ${limit + 1}
+    `;
+    const items = rows.slice(0, limit);
+    return { items, nextCursor: rows.length > limit ? items[limit - 1].itemId : null };
+  }
+
+  /**
+   * How many matches each of the caller's wishlist items has: the number of
+   * rows `list` returns with that wishlistItemId. Items with none are left out.
+   */
+  async counts(userId: string, { radiusKm }: MatchCountQuery) {
+    await this.assertCanMatch(userId);
+    const rows = await this.db.$queryRaw<{ wishlistItemId: string; count: number }[]>`
+      WITH candidates AS (${nearbyLots(userId)})
+      SELECT w.id AS "wishlistItemId", count(*)::int AS count
+      FROM wishlist_items w
+      JOIN candidates ON ${WANTS}
+      WHERE w.user_id=${userId}::uuid AND km<=${radiusKm} AND "tradeQuantity">0
+      GROUP BY w.id
+    `;
+    return {
+      radiusKm,
+      counts: Object.fromEntries(rows.map((r) => [r.wishlistItemId, r.count])),
+    };
+  }
+
+  private async assertCanMatch(userId: string) {
     if (!isUUID(userId)) throw new UnauthorizedException();
     const user = await this.db.user.findUnique({
       where: { id: userId },
@@ -29,45 +106,5 @@ export class MatchingService {
       throw new ForbiddenException(
         'Nearby matching requires an area and location sharing consent.',
       );
-
-    // Recheck both consents in the same snapshot as the returned inventory.
-    // Spherical distance uses public area centres. Clamp floating-point roundoff before acos.
-    const rows = await this.db.$queryRaw<Match[]>`
-      WITH candidates AS (
-        SELECT i.id AS "itemId", k.id AS "cardId", k.name AS "cardName",
-          json_build_object('id', u.id, 'displayName', u.display_name, 'avatarUrl', u.avatar_url) AS owner,
-          a.name AS "areaName",
-          6371 * acos(least(1, greatest(-1,
-            sin(radians(b.latitude))*sin(radians(a.latitude)) +
-            cos(radians(b.latitude))*cos(radians(a.latitude))*cos(radians(a.longitude-b.longitude))
-          ))) AS km,
-          i.trade_quantity - (SELECT count(*)::int FROM trade_requests t
-            WHERE t.item_id=i.id AND t.status='ACCEPTED') AS "tradeQuantity"
-        FROM users me
-        JOIN areas b ON b.id=me.area_id
-        JOIN users u ON u.id<>me.id AND u.location_opt_in
-        JOIN areas a ON a.id=u.area_id
-        JOIN collections c ON c.user_id=u.id AND c.archived_at IS NULL
-        JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL AND i.trade_quantity>0
-        JOIN card_catalog k ON k.id=i.card_id
-        WHERE me.id=${userId}::uuid AND me.location_opt_in
-          AND (${cursor ?? null}::uuid IS NULL OR i.id>${cursor ?? null}::uuid)
-          AND EXISTS (
-            SELECT 1 FROM wishlist_items w WHERE w.user_id=me.id AND w.oracle_id=k.oracle_id
-              AND (w.card_id IS NULL OR w.card_id=k.id)
-              AND (${wishlistItemId ?? null}::uuid IS NULL OR w.id=${wishlistItemId ?? null}::uuid)
-          )
-      )
-      SELECT "itemId", "cardId", "cardName", owner, "areaName", "tradeQuantity",
-        (SELECT t.id FROM trade_requests t
-         WHERE t.requester_id=${userId}::uuid AND t.item_id=candidates."itemId"
-           AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
-        CASE WHEN km<=5 THEN '0–5 km' WHEN km<=25 THEN '5–25 km'
-          ELSE '25–100 km' END AS "distanceBand"
-      FROM candidates WHERE km<=${radiusKm} AND "tradeQuantity">0
-      ORDER BY "itemId" LIMIT ${limit + 1}
-    `;
-    const items = rows.slice(0, limit);
-    return { items, nextCursor: rows.length > limit ? items[limit - 1].itemId : null };
   }
 }

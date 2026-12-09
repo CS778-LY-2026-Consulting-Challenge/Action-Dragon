@@ -27,7 +27,7 @@ export class TradesController {
     @Param('id', ParseUUIDPipe) id: string,
     @Body() dto: UpdateTradeRequestDto,
   ) {
-    return this.trades.update(userId, id, dto.status);
+    return this.trades.update(userId, id, dto);
   }
 
   @Post()
