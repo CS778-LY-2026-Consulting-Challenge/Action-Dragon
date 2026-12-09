@@ -132,7 +132,8 @@ function Option({
     <label
       className={`flex items-start gap-3 rounded-[18px] border p-4 ${
         disabled
-          ? 'cursor-not-allowed border-line bg-white/[.03] opacity-60'
+          ? // Dimmed only so far that the reason it is unavailable stays readable (4.5:1).
+            'cursor-not-allowed border-line bg-white/[.03] opacity-80'
           : 'cursor-pointer border-[rgba(166,151,255,.7)] bg-[rgba(139,120,255,.12)] shadow-[0_0_0_3px_rgba(139,120,255,.12)]'
       }`}
     >
