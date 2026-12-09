@@ -1,4 +1,4 @@
-import type { CollectionItem } from '../types/api';
+import type { CollectionItem, Page } from '../types/api';
 import { request } from './client';
 
 // The condition and finish values the API accepts.
@@ -29,4 +29,14 @@ export function addToCollection(item: NewCollectionItem) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(item),
   });
+}
+
+/**
+ * GET /api/items, newest first, one page at a time. Pass the nextCursor from the previous page to get the next one.
+ * GET /api/items，最新的排前面，一次一页。把上一页的 nextCursor 传进来,就能拿到下一页。
+ */
+
+export function listCollection(cursor: string | null, signal?: AbortSignal) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
+  return request<Page<CollectionItem>>('/item' + query, { signal });
 }
