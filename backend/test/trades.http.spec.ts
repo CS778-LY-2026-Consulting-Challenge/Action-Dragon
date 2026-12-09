@@ -37,6 +37,12 @@ describe('/api/trades/requests', () => {
     return call;
   };
 
+  const detail = (id: string, userId?: string) => {
+    const call = request(app.getHttpServer()).get('/api/trades/requests/' + id);
+    if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
+    return call;
+  };
+
   beforeAll(async () => {
     localDatabaseUrl();
     const module = await Test.createTestingModule({ imports: [AppModule] }).compile();
@@ -232,11 +238,6 @@ describe('/api/trades/requests', () => {
   it('shows details only to the two participants', async () => {
     const itemId = (await item()).id;
     const { body } = await post({ itemId }, requesterId).expect(201);
-    const detail = (id: string, userId?: string) => {
-      const call = request(app.getHttpServer()).get('/api/trades/requests/' + id);
-      if (userId) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }));
-      return call;
-    };
     const { id } = body.data;
     for (const participant of [ownerId, requesterId]) {
       const result = await detail(id, participant).expect(200);
@@ -374,15 +375,60 @@ describe('/api/trades/requests', () => {
     ).toMatchObject({ status: 'COMPLETED', canSelectVenue: false, venue: { id: venues[1] } });
   });
 
-  it('rechecks reduced stock and archived items on acceptance', async () => {
-    const { id } = await item();
+  it('reflects stock changes and collection archiving on an existing request', async () => {
+    const { id, collectionId } = await item();
     const trade = await pending(id);
     await db.item.update({ where: { id }, data: { tradeQuantity: 0 } });
+    expect((await detail(trade, requesterId).expect(200)).body.data.itemUnavailable).toBe(true);
     await patch(trade, 'ACCEPTED', ownerId).expect(409);
-    await db.item.update({ where: { id }, data: { archivedAt: new Date() } });
-    await patch(trade, 'ACCEPTED', ownerId).expect(404);
+    await db.item.update({ where: { id }, data: { tradeQuantity: 1 } });
+    expect((await detail(trade, requesterId).expect(200)).body.data.itemUnavailable).toBe(false);
+    await db.collection.update({ where: { id: collectionId }, data: { archivedAt: new Date() } });
+    expect((await detail(trade, requesterId).expect(200)).body.data.itemUnavailable).toBe(true);
+    await patch(trade, 'ACCEPTED', ownerId).expect(409);
     await patch(trade, 'CANCELLED', requesterId).expect(200);
   });
+
+  it.each([
+    [1, 'The requested card is no longer available'],
+    [2, 'No copies available to trade'],
+  ] as const)(
+    'keeps pending requests visible after the last offered copy leaves a lot of %i',
+    async (stock, message) => {
+      const { id: itemId } = await item();
+      await db.item.update({ where: { id: itemId }, data: { quantity: stock } });
+      const winner = await pending(itemId);
+      const remaining = await pending(itemId, otherRequesterId);
+      const unrelated = await pending((await item()).id, otherRequesterId);
+      await patch(winner, 'ACCEPTED', ownerId).expect(200);
+      await patch(winner, 'COMPLETED', ownerId).expect(200);
+      expect((await detail(remaining, ownerId).expect(200)).body.data.itemUnavailable).toBe(true);
+      const completed = await patch(winner, 'COMPLETED', requesterId).expect(200);
+      expect(completed.body.data).toMatchObject({ status: 'COMPLETED', itemUnavailable: false });
+
+      const unavailable = { id: remaining, status: 'PENDING', itemUnavailable: true };
+      for (const [actor, direction] of [
+        [ownerId, 'incoming'],
+        [otherRequesterId, 'outgoing'],
+      ] as const) {
+        expect((await detail(remaining, actor).expect(200)).body.data).toMatchObject(unavailable);
+        const page = await list(actor, { direction, status: 'PENDING' }).expect(200);
+        expect(page.body.data.items).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining(unavailable),
+            expect.objectContaining({ id: unrelated, itemUnavailable: false }),
+          ]),
+        );
+      }
+      await patch(remaining, 'ACCEPTED', requesterId).expect(404);
+      await patch(remaining, 'ACCEPTED', otherRequesterId).expect(403);
+      const rejected = await patch(remaining, 'ACCEPTED', ownerId).expect(409);
+      expect(rejected.body.message).toBe(message);
+      expect((await detail(remaining, ownerId).expect(200)).body.data).toMatchObject(unavailable);
+      await patch(remaining, 'DECLINED', ownerId).expect(200);
+      await patch(unrelated, 'ACCEPTED', ownerId).expect(200);
+    },
+  );
 
   it('pins the requested printing through acceptance, settlement and later inventory edits', async () => {
     await db.cardCatalog.create({
@@ -452,6 +498,12 @@ describe('/api/trades/requests', () => {
     const trades = [await pending(id), await pending(id, otherRequesterId)];
     const outcomes = await Promise.all(trades.map((t) => patch(t, 'ACCEPTED', ownerId)));
     expect(outcomes.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winner = outcomes.findIndex((r) => r.status === 200);
+    const remaining = trades[1 - winner];
+    expect((await detail(remaining, ownerId).expect(200)).body.data.itemUnavailable).toBe(true);
+    await patch(trades[winner], 'CANCELLED', ownerId).expect(200);
+    expect((await detail(remaining, ownerId).expect(200)).body.data.itemUnavailable).toBe(false);
+    await patch(remaining, 'ACCEPTED', ownerId).expect(200);
   });
 
   it('keeps cancellation final when acceptance races with it', async () => {
