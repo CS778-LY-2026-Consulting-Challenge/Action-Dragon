@@ -366,11 +366,7 @@
       "op": "search",
       "size": 1000,
       "sql": "SELECT \"public\".\"card_catalog\".\"id\", \"public\".\"card_catalog\".\"oracle_id\", \"public\".\"card_catalog\".\"name\", \"public\".\"card_catalog\".\"set_code\", \"public\".\"card_catalog\".\"collector_number\", \"public\".\"card_catalog\".\"image_url\", \"public\".\"card_catalog\".\"set_name\", \"public\".\"card_catalog\".\"type_line\", \"public\".\"card_catalog\".\"mana_cost\", \"public\".\"card_catalog\".\"oracle_text\", \"public\".\"card_catalog\".\"rarity\", \"public\".\"card_catalog\".\"finishes\", \"public\".\"card_catalog\".\"released_at\" FROM \"public\".\"card_catalog\" WHERE \"public\".\"card_catalog\".\"name\" ILIKE $1 ORDER BY \"public\".\"card_catalog\".\"name\" ASC, \"public\".\"card_catalog\".\"set_code\" ASC, \"public\".\"card_catalog\".\"collector_number\" ASC, \"public\".\"card_catalog\".\"id\" ASC LIMIT $2 OFFSET $3",
-      "params": [
-        "%ember%",
-        51,
-        0
-      ],
+      "params": ["%ember%", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -408,12 +404,7 @@
               "Actual Total Time": 2.477,
               "Actual Rows": 10,
               "Actual Loops": 1,
-              "Sort Key": [
-                "name",
-                "set_code",
-                "collector_number",
-                "id"
-              ],
+              "Sort Key": ["name", "set_code", "collector_number", "id"],
               "Sort Method": "quicksort",
               "Sort Space Used": 26,
               "Sort Space Type": "Memory",
@@ -481,11 +472,7 @@
       "op": "dashboard",
       "size": 100,
       "sql": "SELECT \"public\".\"users\".\"id\", \"public\".\"users\".\"display_name\", \"public\".\"users\".\"avatar_url\" FROM \"public\".\"users\" WHERE (\"public\".\"users\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        1,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 1, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -561,10 +548,7 @@
       "op": "dashboard",
       "size": 100,
       "sql": "SELECT SUM(\"quantity\") AS \"_sum$quantity\" FROM (SELECT \"public\".\"items\".\"quantity\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $2) AS \"sub\"",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 0],
       "plan": {
         "Plan": {
           "Node Type": "Aggregate",
@@ -700,11 +684,7 @@
       "op": "dashboard",
       "size": 100,
       "sql": "SELECT \"public\".\"items\".\"id\", \"public\".\"items\".\"quantity\", \"public\".\"items\".\"created_at\", \"public\".\"items\".\"card_id\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) ORDER BY \"public\".\"items\".\"created_at\" DESC, \"public\".\"items\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        5,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 5, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -742,10 +722,7 @@
               "Actual Total Time": 0.055,
               "Actual Rows": 5,
               "Actual Loops": 1,
-              "Sort Key": [
-                "items.created_at DESC",
-                "items.id DESC"
-              ],
+              "Sort Key": ["items.created_at DESC", "items.id DESC"],
               "Sort Method": "top-N heapsort",
               "Sort Space Used": 25,
               "Sort Space Type": "Memory",
@@ -1124,11 +1101,7 @@
       "op": "latest",
       "size": 100,
       "sql": "SELECT \"public\".\"messages\".\"id\", \"public\".\"messages\".\"trade_request_id\", \"public\".\"messages\".\"sender_id\", \"public\".\"messages\".\"content\", \"public\".\"messages\".\"created_at\" FROM \"public\".\"messages\" WHERE \"public\".\"messages\".\"trade_request_id\" = $1 ORDER BY \"public\".\"messages\".\"created_at\" DESC, \"public\".\"messages\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "96f50a85-5a94-4235-a913-4acde661b192",
-        51,
-        0
-      ],
+      "params": ["96f50a85-5a94-4235-a913-4acde661b192", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -1166,10 +1139,7 @@
               "Actual Total Time": 0.035,
               "Actual Rows": 51,
               "Actual Loops": 1,
-              "Sort Key": [
-                "created_at DESC",
-                "id DESC"
-              ],
+              "Sort Key": ["created_at DESC", "id DESC"],
               "Sort Method": "quicksort",
               "Sort Space Used": 38,
               "Sort Space Type": "Memory",
@@ -1445,10 +1415,7 @@
               "Actual Total Time": 0.034,
               "Actual Rows": 50,
               "Actual Loops": 1,
-              "Sort Key": [
-                "created_at DESC",
-                "id DESC"
-              ],
+              "Sort Key": ["created_at DESC", "id DESC"],
               "Sort Method": "quicksort",
               "Sort Space Used": 31,
               "Sort Space Type": "Memory",
@@ -1562,11 +1529,7 @@
       "op": "search",
       "size": 10000,
       "sql": "SELECT \"public\".\"card_catalog\".\"id\", \"public\".\"card_catalog\".\"oracle_id\", \"public\".\"card_catalog\".\"name\", \"public\".\"card_catalog\".\"set_code\", \"public\".\"card_catalog\".\"collector_number\", \"public\".\"card_catalog\".\"image_url\", \"public\".\"card_catalog\".\"set_name\", \"public\".\"card_catalog\".\"type_line\", \"public\".\"card_catalog\".\"mana_cost\", \"public\".\"card_catalog\".\"oracle_text\", \"public\".\"card_catalog\".\"rarity\", \"public\".\"card_catalog\".\"finishes\", \"public\".\"card_catalog\".\"released_at\" FROM \"public\".\"card_catalog\" WHERE \"public\".\"card_catalog\".\"name\" ILIKE $1 ORDER BY \"public\".\"card_catalog\".\"name\" ASC, \"public\".\"card_catalog\".\"set_code\" ASC, \"public\".\"card_catalog\".\"collector_number\" ASC, \"public\".\"card_catalog\".\"id\" ASC LIMIT $2 OFFSET $3",
-      "params": [
-        "%ember%",
-        51,
-        0
-      ],
+      "params": ["%ember%", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -1604,12 +1567,7 @@
               "Actual Total Time": 23.828,
               "Actual Rows": 51,
               "Actual Loops": 1,
-              "Sort Key": [
-                "name",
-                "set_code",
-                "collector_number",
-                "id"
-              ],
+              "Sort Key": ["name", "set_code", "collector_number", "id"],
               "Sort Method": "quicksort",
               "Sort Space Used": 38,
               "Sort Space Type": "Memory",
@@ -1677,11 +1635,7 @@
       "op": "dashboard",
       "size": 1000,
       "sql": "SELECT \"public\".\"users\".\"id\", \"public\".\"users\".\"display_name\", \"public\".\"users\".\"avatar_url\" FROM \"public\".\"users\" WHERE (\"public\".\"users\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        1,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 1, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -1757,10 +1711,7 @@
       "op": "dashboard",
       "size": 1000,
       "sql": "SELECT SUM(\"quantity\") AS \"_sum$quantity\" FROM (SELECT \"public\".\"items\".\"quantity\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $2) AS \"sub\"",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 0],
       "plan": {
         "Plan": {
           "Node Type": "Aggregate",
@@ -1896,11 +1847,7 @@
       "op": "dashboard",
       "size": 1000,
       "sql": "SELECT \"public\".\"items\".\"id\", \"public\".\"items\".\"quantity\", \"public\".\"items\".\"created_at\", \"public\".\"items\".\"card_id\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) ORDER BY \"public\".\"items\".\"created_at\" DESC, \"public\".\"items\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        5,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 5, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -1938,10 +1885,7 @@
               "Actual Total Time": 0.401,
               "Actual Rows": 5,
               "Actual Loops": 1,
-              "Sort Key": [
-                "items.created_at DESC",
-                "items.id DESC"
-              ],
+              "Sort Key": ["items.created_at DESC", "items.id DESC"],
               "Sort Method": "top-N heapsort",
               "Sort Space Used": 25,
               "Sort Space Type": "Memory",
@@ -2320,11 +2264,7 @@
       "op": "latest",
       "size": 1000,
       "sql": "SELECT \"public\".\"messages\".\"id\", \"public\".\"messages\".\"trade_request_id\", \"public\".\"messages\".\"sender_id\", \"public\".\"messages\".\"content\", \"public\".\"messages\".\"created_at\" FROM \"public\".\"messages\" WHERE \"public\".\"messages\".\"trade_request_id\" = $1 ORDER BY \"public\".\"messages\".\"created_at\" DESC, \"public\".\"messages\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "96f50a85-5a94-4235-a913-4acde661b192",
-        51,
-        0
-      ],
+      "params": ["96f50a85-5a94-4235-a913-4acde661b192", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -2614,10 +2554,7 @@
               "Actual Total Time": 0.04,
               "Actual Rows": 50,
               "Actual Loops": 1,
-              "Sort Key": [
-                "created_at DESC",
-                "id DESC"
-              ],
+              "Sort Key": ["created_at DESC", "id DESC"],
               "Sort Method": "quicksort",
               "Sort Space Used": 31,
               "Sort Space Type": "Memory",
@@ -2813,11 +2750,7 @@
       "op": "search",
       "size": 50000,
       "sql": "SELECT \"public\".\"card_catalog\".\"id\", \"public\".\"card_catalog\".\"oracle_id\", \"public\".\"card_catalog\".\"name\", \"public\".\"card_catalog\".\"set_code\", \"public\".\"card_catalog\".\"collector_number\", \"public\".\"card_catalog\".\"image_url\", \"public\".\"card_catalog\".\"set_name\", \"public\".\"card_catalog\".\"type_line\", \"public\".\"card_catalog\".\"mana_cost\", \"public\".\"card_catalog\".\"oracle_text\", \"public\".\"card_catalog\".\"rarity\", \"public\".\"card_catalog\".\"finishes\", \"public\".\"card_catalog\".\"released_at\" FROM \"public\".\"card_catalog\" WHERE \"public\".\"card_catalog\".\"name\" ILIKE $1 ORDER BY \"public\".\"card_catalog\".\"name\" ASC, \"public\".\"card_catalog\".\"set_code\" ASC, \"public\".\"card_catalog\".\"collector_number\" ASC, \"public\".\"card_catalog\".\"id\" ASC LIMIT $2 OFFSET $3",
-      "params": [
-        "%ember%",
-        51,
-        0
-      ],
+      "params": ["%ember%", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -2855,20 +2788,11 @@
               "Actual Total Time": 15.463,
               "Actual Rows": 51,
               "Actual Loops": 1,
-              "Sort Key": [
-                "name",
-                "set_code",
-                "collector_number",
-                "id"
-              ],
-              "Presorted Key": [
-                "name"
-              ],
+              "Sort Key": ["name", "set_code", "collector_number", "id"],
+              "Presorted Key": ["name"],
               "Full-sort Groups": {
                 "Group Count": 2,
-                "Sort Methods Used": [
-                  "quicksort"
-                ],
+                "Sort Methods Used": ["quicksort"],
                 "Sort Space Memory": {
                   "Average Sort Space Used": 29,
                   "Peak Sort Space Used": 29
@@ -2940,11 +2864,7 @@
       "op": "dashboard",
       "size": 10000,
       "sql": "SELECT \"public\".\"users\".\"id\", \"public\".\"users\".\"display_name\", \"public\".\"users\".\"avatar_url\" FROM \"public\".\"users\" WHERE (\"public\".\"users\".\"id\" = $1 AND 1=1) LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        1,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 1, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -3020,10 +2940,7 @@
       "op": "dashboard",
       "size": 10000,
       "sql": "SELECT SUM(\"quantity\") AS \"_sum$quantity\" FROM (SELECT \"public\".\"items\".\"quantity\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) OFFSET $2) AS \"sub\"",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 0],
       "plan": {
         "Plan": {
           "Node Type": "Aggregate",
@@ -3159,11 +3076,7 @@
       "op": "dashboard",
       "size": 10000,
       "sql": "SELECT \"public\".\"items\".\"id\", \"public\".\"items\".\"quantity\", \"public\".\"items\".\"created_at\", \"public\".\"items\".\"card_id\" FROM \"public\".\"items\" LEFT JOIN \"public\".\"collections\" AS \"j0\" ON (\"j0\".\"id\") = (\"public\".\"items\".\"collection_id\") WHERE (\"public\".\"items\".\"archived_at\" IS NULL AND (\"j0\".\"user_id\" = $1 AND \"j0\".\"archived_at\" IS NULL AND (\"j0\".\"id\" IS NOT NULL))) ORDER BY \"public\".\"items\".\"created_at\" DESC, \"public\".\"items\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "5a93c7f5-c563-471d-b726-bed9fa5f741f",
-        5,
-        0
-      ],
+      "params": ["5a93c7f5-c563-471d-b726-bed9fa5f741f", 5, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -3201,10 +3114,7 @@
               "Actual Total Time": 4.066,
               "Actual Rows": 5,
               "Actual Loops": 1,
-              "Sort Key": [
-                "items.created_at DESC",
-                "items.id DESC"
-              ],
+              "Sort Key": ["items.created_at DESC", "items.id DESC"],
               "Sort Method": "top-N heapsort",
               "Sort Space Used": 25,
               "Sort Space Type": "Memory",
@@ -3583,11 +3493,7 @@
       "op": "latest",
       "size": 10000,
       "sql": "SELECT \"public\".\"messages\".\"id\", \"public\".\"messages\".\"trade_request_id\", \"public\".\"messages\".\"sender_id\", \"public\".\"messages\".\"content\", \"public\".\"messages\".\"created_at\" FROM \"public\".\"messages\" WHERE \"public\".\"messages\".\"trade_request_id\" = $1 ORDER BY \"public\".\"messages\".\"created_at\" DESC, \"public\".\"messages\".\"id\" DESC LIMIT $2 OFFSET $3",
-      "params": [
-        "96f50a85-5a94-4235-a913-4acde661b192",
-        51,
-        0
-      ],
+      "params": ["96f50a85-5a94-4235-a913-4acde661b192", 51, 0],
       "plan": {
         "Plan": {
           "Node Type": "Limit",
@@ -3923,10 +3829,7 @@
               "Actual Total Time": 0.038,
               "Actual Rows": 50,
               "Actual Loops": 1,
-              "Sort Key": [
-                "created_at DESC",
-                "id DESC"
-              ],
+              "Sort Key": ["created_at DESC", "id DESC"],
               "Sort Method": "quicksort",
               "Sort Space Used": 31,
               "Sort Space Type": "Memory",
