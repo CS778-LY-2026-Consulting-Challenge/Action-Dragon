@@ -59,8 +59,9 @@ export class MatchingService {
         (SELECT t.id FROM trade_requests t
          WHERE t.requester_id=${userId}::uuid AND t.item_id=candidates."itemId"
            AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
-        CASE WHEN km<=5 THEN '0–5 km' WHEN km<=25 THEN '5–25 km'
-          ELSE '25–100 km' END AS "distanceBand"
+        CASE WHEN km<0.5 THEN 'under 500 m' WHEN km<=2 THEN '500 m – 2 km'
+          WHEN km<=5 THEN '2–5 km' WHEN km<=10 THEN '5–10 km'
+          WHEN km<=25 THEN '10–25 km' ELSE 'over 25 km' END AS "distanceBand"
       FROM candidates
       WHERE km<=${radiusKm} AND "tradeQuantity">0
         AND (${cursor ?? null}::uuid IS NULL OR "itemId">${cursor ?? null}::uuid)
