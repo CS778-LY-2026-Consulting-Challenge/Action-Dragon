@@ -76,9 +76,12 @@ export function useConversation(id: string, { source, verify, userId }: Session)
       if (!active() || syncing) return;
       syncing = true;
       try {
-        await verify(signal);
         const first = !initialized;
-        if (first || Date.now() - metadataAt >= 30000) await metadata();
+        if (first || Date.now() - metadataAt >= 30000) {
+          await verify(signal);
+          await metadata();
+        }
+        // History is participant-scoped. Verify once before displaying the fetched batch.
         const latest = await source.history(id, null, signal);
         const batch = [...latest.items];
         let page = latest;
@@ -163,11 +166,11 @@ export function useConversation(id: string, { source, verify, userId }: Session)
       }
     }
     actions.current = { older, send, refresh: sync };
-    void sync();
     const timer = window.setInterval(sync, 3000);
+    signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
+    void sync();
     return () => {
       ctrl.abort();
-      window.clearInterval(timer);
       actions.current = null;
     };
   }, [id, source, verify, userId]);

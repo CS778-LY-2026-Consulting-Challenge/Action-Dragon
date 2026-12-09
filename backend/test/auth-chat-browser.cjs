@@ -156,11 +156,10 @@ async function main() {
     });
     assert.equal(created.status(), 201);
     const { data: trade } = await created.json();
-    // The transition API is not implemented. Arrange ACCEPTED on this isolated fixture only.
-    await db.tradeRequest.update({
-      where: { id: trade.id },
-      data: { status: 'ACCEPTED', respondedAt: new Date() },
+    const accepted = await b.ctx.request.patch(web + '/api/trades/requests/' + trade.id, {
+      data: { status: 'ACCEPTED' },
     });
+    assert.equal(accepted.status(), 200);
     for (const [person, total, open] of [
       [a, 0, 1],
       [b, 7, 1],
@@ -246,6 +245,78 @@ async function main() {
     assert.equal(await db.message.count({ where: { tradeRequestId: trade.id } }), historyCount + 2);
     assert.equal(listReads, 0);
     assert(detailReads >= 2);
+    // Separate request: keep the original chat open for the polling/logout checks below.
+    // B adds a distinct printing lot via the actual dialog. C requests it by its returned ID.
+    const ownerPage = await b.ctx.newPage();
+    const buyerPage = await c.ctx.newPage();
+    const observerPage = await a.ctx.newPage();
+    for (const page of [ownerPage, buyerPage, observerPage]) page.setDefaultTimeout(12000);
+    const button = (page, name) => page.getByRole('button', { name, exact: true });
+    await ownerPage.goto(web + '/cards/' + card.oracleId);
+    await button(ownerPage, 'Add to collection').click();
+    const dialog = ownerPage.getByRole('dialog');
+    await button(dialog, 'More: Copies owned').click();
+    await button(dialog, 'More: Willing to trade').click();
+    const added = ownerPage.waitForResponse(
+      (r) => r.url() === web + '/api/items' && r.request().method() === 'POST',
+    );
+    await button(dialog, 'Add to collection').click();
+    const addedResponse = await added;
+    assert.equal(addedResponse.status(), 201);
+    const lot = (await addedResponse.json()).data;
+    assert.deepEqual([lot.quantity, lot.tradeQuantity], [2, 1]);
+    const request = await c.ctx.request.post(web + '/api/trades/requests', {
+      data: { itemId: lot.id },
+    });
+    assert.equal(request.status(), 201);
+    const requestId = (await request.json()).data.id;
+    const url = web + '/trades/' + requestId;
+    async function act(page, name) {
+      const response = page.waitForResponse(
+        (r) =>
+          r.url() === web + '/api/trades/requests/' + requestId && r.request().method() === 'PATCH',
+      );
+      await button(page, name).click();
+      const result = await response;
+      assert.equal(result.status(), 200);
+      return (await result.json()).data;
+    }
+    async function home(page, total, open) {
+      await page.goto(web + '/');
+      await page.locator('main dd').first().waitFor();
+      assert.deepEqual(await page.locator('main dd').allTextContents(), [
+        String(total),
+        String(open),
+      ]);
+    }
+    await ownerPage.goto(url);
+    assert.equal((await act(ownerPage, 'Accept')).status, 'ACCEPTED');
+    await ownerPage
+      .getByLabel('Public meeting venue')
+      .selectOption({ label: 'Test venue — Public library' });
+    assert.equal((await act(ownerPage, 'Save venue')).venue.name, 'Test venue');
+    await buyerPage.goto(url);
+    const receipt = await act(buyerPage, 'Received');
+    assert.deepEqual([receipt.status, receipt.viewerStatus], ['ACCEPTED', 'COMPLETED']);
+    await buyerPage
+      .getByText(/Waiting for the other player/)
+      .first()
+      .waitFor();
+    await home(buyerPage, 0, 1);
+    await home(ownerPage, 9, 2);
+    await ownerPage.goto(url);
+    assert.equal((await act(ownerPage, 'Received')).status, 'COMPLETED');
+    await ownerPage.getByText('Completed', { exact: true }).first().waitFor();
+    await home(ownerPage, 8, 1);
+    await home(buyerPage, 1, 0);
+    await home(observerPage, 0, 1);
+    const source = await db.item.findUniqueOrThrow({ where: { id: lot.id } });
+    assert.deepEqual([source.quantity, source.tradeQuantity], [1, 0]);
+    for (const page of [ownerPage, buyerPage, observerPage]) await page.close();
+    console.log(
+      'PASS Edge: add 2/offer 1, accept, save venue, two receipts, Home B 9/2 to 8/1, C 0/1 to 1/0, A 0/1 unchanged.',
+    );
+    await require('./chat-stability.cjs')({ a, b, c, web, tradeId: trade.id, itemId: item.id });
     await c.page.goto(web + '/chats?preview=1');
     await c.page.getByText('Developer preview · Sample data').waitFor();
     await c.page.getByRole('link', { name: /Mika Chen/ }).click();
