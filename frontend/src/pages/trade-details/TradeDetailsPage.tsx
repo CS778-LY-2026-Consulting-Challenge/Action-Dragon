@@ -13,23 +13,14 @@ import { tradeDisplayStatus, TradeStatusBadge, TradeTime } from '../../component
 
 export function TradeDetailsPage() {
   const { id = '' } = useParams();
-  const { state } = useLocation();
-  const back = state?.direction === 'outgoing' ? '/trades?direction=outgoing' : '/trades';
-  return (
-    <section className="max-w-3xl space-y-5">
-      <Link to={back} className="text-sm text-muted underline">
-        Back to trade requests
-      </Link>
-      <h1>Trade Details</h1>
-      <Details key={id} id={id} />
-    </section>
-  );
+  return <Details key={id} id={id} />;
 }
 
 type Result = { trade: TradeDetails } | { error: number } | null;
 
 function Details({ id }: { id: string }) {
   const { user } = useAuth();
+  const { state } = useLocation();
   const [pendingChange, setPendingChange] = useState<TradeUpdate | null>(null);
   const busy = pendingChange !== null;
   const [error, setError] = useState('');
@@ -91,7 +82,30 @@ function Details({ id }: { id: string }) {
     };
   }, [id, refreshOpenTrade]);
 
-  if (!result) return <p role="status">Loading trade details…</p>;
+  function renderPage(content: ReactNode) {
+    const direction =
+      current && user
+        ? current.requester.id === user.id
+          ? 'outgoing'
+          : 'incoming'
+        : state?.direction;
+    return (
+      <section className="max-w-3xl space-y-5">
+        {(direction || result) && (
+          <Link
+            to={direction === 'outgoing' ? '/trades?direction=outgoing' : '/trades'}
+            className="text-sm text-muted underline"
+          >
+            Back to trade requests
+          </Link>
+        )}
+        <h1>Trade Details</h1>
+        {content}
+      </section>
+    );
+  }
+
+  if (!result) return renderPage(<p role="status">Loading trade details…</p>);
   if ('error' in result) {
     const code = result.error;
     const message =
@@ -102,7 +116,7 @@ function Details({ id }: { id: string }) {
           : code === 404 || code === 403
             ? 'Trade request not found.'
             : 'Couldn’t load trade details.';
-    return (
+    return renderPage(
       <div role="alert" className="glass-panel space-y-4 p-6">
         <p>{message}</p>
         {code === 401 && (
@@ -121,14 +135,14 @@ function Details({ id }: { id: string }) {
             Retry
           </button>
         )}
-      </div>
+      </div>,
     );
   }
 
   const { trade } = result;
   const displayStatus = tradeDisplayStatus(trade);
   const participant = user && (user.id === trade.owner.id || user.id === trade.requester.id);
-  return (
+  return renderPage(
     <article className="glass-panel space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="min-w-0 break-words text-xl font-semibold">
@@ -241,7 +255,7 @@ function Details({ id }: { id: string }) {
           Open trade chat
         </Link>
       </div>
-    </article>
+    </article>,
   );
 }
 

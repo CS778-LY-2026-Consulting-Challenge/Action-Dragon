@@ -459,9 +459,11 @@ describe('/api/trades/requests', () => {
     expect((await detail()).body.data).toMatchObject({
       cardName: 'Trade test card',
       status: 'PENDING',
+      itemUnavailable: true,
     });
 
     await edit({ cardId });
+    expect((await detail()).body.data.itemUnavailable).toBe(false);
     await patch(id, 'ACCEPTED', ownerId).expect(200);
     await patch(id, 'COMPLETED', ownerId).expect(200);
     // Simulate a stock correction outside the normal item API after the first confirmation.
@@ -488,6 +490,10 @@ describe('/api/trades/requests', () => {
       const source = await item();
       const id = await pending(source.id);
       await db.item.update({ where: { id: source.id }, data: change });
+      expect((await detail(id, ownerId).expect(200)).body.data.itemUnavailable).toBe(true);
+      expect(
+        (await list(requesterId, { direction: 'outgoing' }).expect(200)).body.data.items,
+      ).toContainEqual(expect.objectContaining({ id, itemUnavailable: true }));
       await patch(id, 'ACCEPTED', ownerId).expect(409);
       await patch(id, 'CANCELLED', requesterId).expect(200);
     },

@@ -20,8 +20,16 @@ const tradeSelect = {
   requester: { select: publicUser },
   owner: { select: publicUser },
   itemId: true,
+  requestedCardId: true,
+  requestedFinish: true,
+  requestedCondition: true,
+  requestedLanguage: true,
   item: {
     select: {
+      cardId: true,
+      finish: true,
+      condition: true,
+      language: true,
       archivedAt: true,
       tradeQuantity: true,
       collection: { select: { archivedAt: true } },
@@ -42,7 +50,16 @@ const tradeSelect = {
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
 function tradeView(
-  { item, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
+  {
+    item,
+    requestedCardId,
+    requestedFinish,
+    requestedCondition,
+    requestedLanguage,
+    requesterCompletedAt,
+    ownerCompletedAt,
+    ...trade
+  }: TradeRow,
   userId: string,
 ) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
@@ -54,7 +71,11 @@ function tradeView(
       trade.status === 'PENDING' &&
       (item.archivedAt !== null ||
         item.collection.archivedAt !== null ||
-        item._count.trades >= item.tradeQuantity),
+        item._count.trades >= item.tradeQuantity ||
+        item.cardId !== requestedCardId ||
+        item.finish !== requestedFinish ||
+        item.condition !== requestedCondition ||
+        item.language !== requestedLanguage),
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
     canSelectVenue: beforeReceipt,
