@@ -38,5 +38,5 @@ export function addToCollection(item: NewCollectionItem) {
 
 export function listCollection(cursor: string | null, signal?: AbortSignal) {
   const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
-  return request<Page<CollectionItem>>('/item' + query, { signal });
+  return request<Page<CollectionItem>>('/items' + query, { signal });
 }
