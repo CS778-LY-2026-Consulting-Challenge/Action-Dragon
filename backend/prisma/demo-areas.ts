@@ -10,8 +10,8 @@ import { localDatabaseUrl } from '../scripts/local-db.cjs';
  * 坐标是郊区的大致中心，相距约 1.4 km，
  */
 const DEMO_AREAS = [
-  { name: 'Mount Eden', latitude: -36.88, longitude: 174.785, email: 'requester@example.invalid' },
-  { name: 'Epsom', latitude: -36.888, longitude: 174.77, email: 'ower@example.invalid' },
+  { name: 'Mount Eden', latitude: -36.88, longitude: 174.758, email: 'requester@example.invalid' },
+  { name: 'Epsom', latitude: -36.888, longitude: 174.77, email: 'owner@example.invalid' },
 ] as const;
 
 export async function seedDemoAreas(db: PrismaClient) {
