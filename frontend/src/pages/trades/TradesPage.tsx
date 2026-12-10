@@ -67,6 +67,13 @@ function RequestList({ direction }: { direction: Direction }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    let pending = true;
+    function refreshWhenVisible() {
+      if (document.hidden || (pending && query.cursor === null)) return;
+      load(null);
+    }
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     listTradeRequests(direction, query.cursor, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -81,8 +88,15 @@ function RequestList({ direction }: { direction: Direction }) {
           setPage({ items: [], nextCursor: null });
           setStatus('login');
         } else setStatus('error');
+      })
+      .finally(() => {
+        pending = false;
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [direction, query]);
 
   function load(cursor: string | null) {
@@ -92,6 +106,13 @@ function RequestList({ direction }: { direction: Direction }) {
 
   return (
     <div aria-label={labels[direction] + ' requests'} role="region" className="space-y-4">
+      <button
+        className="button button-secondary"
+        disabled={status === 'loading' && query.cursor === null}
+        onClick={() => load(null)}
+      >
+        Refresh
+      </button>
       {page.items.length > 0 && <Rows direction={direction} items={page.items} />}
       {status === 'ready' && page.nextCursor && (
         <button className="button button-secondary" onClick={() => load(page.nextCursor)}>
