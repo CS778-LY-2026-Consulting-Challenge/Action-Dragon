@@ -176,22 +176,47 @@ html:has(.bottom-bar) {
   .frame {
     display: block;
   }
+  /* On phones the links are one row you swipe sideways, so each page starts near the top. */
   .frame > nav {
-    padding: 0.75rem 1rem;
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+    scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
+    padding: 0.5rem 1rem;
     border-right: 0;
     border-bottom: 1px solid var(--stroke);
   }
+  .frame > nav > div,
   .navlinks {
-    display: flex;
-    flex-wrap: wrap;
-    margin-bottom: 0.3rem;
+    display: contents;
+  }
+  /* A thin line between the Workspace, Trading and Account groups. */
+  .frame > nav > div + div::before {
+    content: '';
+    flex: none;
+    align-self: stretch;
+    width: 1px;
+    margin: 0.45rem 0.3rem;
+    background: var(--stroke);
   }
   .navlinks a {
+    flex: none;
+    white-space: nowrap;
     font-size: 0.9rem;
-    padding: 0.35rem 0.6rem;
+    padding: 0.45rem 0.7rem;
   }
+  /* Group names stay for screen readers only. */
   .frame > nav h2 {
-    margin: 0.25rem 0.6rem 0.3rem;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 
