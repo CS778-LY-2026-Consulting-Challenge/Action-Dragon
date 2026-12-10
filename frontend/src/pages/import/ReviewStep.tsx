@@ -177,7 +177,7 @@ export function ReviewStep({
       {matched.length > 0 && (
         <section aria-labelledby="matched-lines">
           <SectionTitle id="matched-lines" title="Successfully matched" count={matched.length} />
-          <ul className="mt-3 grid gap-2">
+          <ul className="mt-3 grid grid-cols-1 gap-2">
             {matched.map((line) => (
               <li key={line.line}>
                 <MatchedRow line={line} text={lineText(text, line.line)} fix={fixes[line.line]} />
@@ -190,7 +190,7 @@ export function ReviewStep({
       {unresolved.length > 0 && (
         <section aria-labelledby="unresolved-lines">
           <SectionTitle id="unresolved-lines" title="Unresolved lines" count={unresolved.length} />
-          <ul className="mt-3 grid gap-3">
+          <ul className="mt-3 grid grid-cols-1 gap-3">
             {unresolved.map((line) => {
               const rowRef = (element: HTMLElement | null) => {
                 if (element) rowRefs.current.set(line.line, element);

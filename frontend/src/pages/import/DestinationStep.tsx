@@ -58,15 +58,18 @@ export function DestinationStep({
         <h2 id="how-saved" className="text-[11px] font-bold uppercase tracking-[.12em] text-subtle">
           How each line is saved
         </h2>
-        <ul className="mt-3 grid gap-2.5">
+        <ul className="mt-3 grid grid-cols-1 gap-2.5">
           {matched.map((line) => {
             const code = printingCode(line);
             return (
               <li key={line.line} className="flex items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">
-                  {line.quantity}× {line.name}
+                {/* On phones the set code goes under the name, so the name has room. */}
+                <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-2">
+                  <span className="block truncate sm:min-w-0 sm:flex-1">
+                    {line.quantity}× {line.name}
+                  </span>
+                  {code && <span className="block font-mono text-xs text-muted">{code}</span>}
                 </span>
-                {code && <span className="font-mono text-xs text-muted">{code}</span>}
                 <PrintingTag specific={line.cardId !== null} />
               </li>
             );
