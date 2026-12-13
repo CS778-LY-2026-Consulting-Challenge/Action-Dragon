@@ -12,11 +12,14 @@ import { ActionBar, Banner, PrintingTag, StepHeading } from './ImportParts';
 export function DestinationStep({
   headingRef,
   lines,
+  skipped,
   onBack,
   onImport,
 }: {
   headingRef: RefObject<HTMLHeadingElement | null>;
   lines: DecklistPreviewLine[];
+  /** Lines skipped on the review step; they are no longer in `lines`. */
+  skipped: number;
   onBack: () => void;
   onImport: () => void;
 }) {
@@ -55,15 +58,18 @@ export function DestinationStep({
         <h2 id="how-saved" className="text-[11px] font-bold uppercase tracking-[.12em] text-subtle">
           How each line is saved
         </h2>
-        <ul className="mt-3 grid gap-2.5">
+        <ul className="mt-3 grid grid-cols-1 gap-2.5">
           {matched.map((line) => {
             const code = printingCode(line);
             return (
               <li key={line.line} className="flex items-center gap-2 text-sm">
-                <span className="min-w-0 flex-1 truncate">
-                  {line.quantity}× {line.name}
+                {/* On phones the set code goes under the name, so the name has room. */}
+                <span className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-2">
+                  <span className="block truncate sm:min-w-0 sm:flex-1">
+                    {line.quantity}× {line.name}
+                  </span>
+                  {code && <span className="block font-mono text-xs text-muted">{code}</span>}
                 </span>
-                {code && <span className="font-mono text-xs text-muted">{code}</span>}
                 <PrintingTag specific={line.cardId !== null} />
               </li>
             );
@@ -89,8 +95,13 @@ export function DestinationStep({
           <Row term="Matched lines">{matched.length}</Row>
           <Row term="Total cards">{cards}</Row>
           <Row term="Unresolved">
-            {unresolved === 0 ? '0 (nothing skipped)' : `${unresolved} (won’t be imported)`}
+            {unresolved > 0
+              ? `${unresolved} (won’t be imported)`
+              : skipped > 0
+                ? '0'
+                : '0 (nothing skipped)'}
           </Row>
+          {skipped > 0 && <Row term="Skipped">{skipped} (won’t be imported)</Row>}
           <Row term="Destination">Wishlist</Row>
         </dl>
       </section>
@@ -124,7 +135,8 @@ function Option({
     <label
       className={`flex items-start gap-3 rounded-[18px] border p-4 ${
         disabled
-          ? 'cursor-not-allowed border-line bg-white/[.03] opacity-60'
+          ? // Dimmed only so far that the reason it is unavailable stays readable (4.5:1).
+            'cursor-not-allowed border-line bg-white/[.03] opacity-80'
           : 'cursor-pointer border-[rgba(166,151,255,.7)] bg-[rgba(139,120,255,.12)] shadow-[0_0_0_3px_rgba(139,120,255,.12)]'
       }`}
     >

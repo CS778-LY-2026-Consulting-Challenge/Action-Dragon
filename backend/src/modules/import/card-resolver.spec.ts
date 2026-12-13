@@ -1,11 +1,13 @@
 import { PrismaService } from '@/prisma/prisma.service';
-import { CardResolver } from './card-resolver';
+import { CardResolver, editDistance } from './card-resolver';
 import { parseDecklist } from './decklist-parser';
 
 const BOLT = 'a1000000-0000-4000-8000-000000000001';
 const EMERITUS = 'a1000000-0000-4000-8000-000000000002';
 const GIANT = 'a1000000-0000-4000-8000-000000000003';
 const BOLT_TOKEN = 'a1000000-0000-4000-8000-000000000004';
+const BRAINSTORM = 'a1000000-0000-4000-8000-000000000005';
+const SPRITE_TOKEN = 'a1000000-0000-4000-8000-000000000006';
 
 const printing = (
   id: string,
@@ -40,24 +42,26 @@ const catalog = [
   ),
   printing('p-giant', GIANT, 'Bonecrusher Giant // Stomp', 'eld', '115', 'adventure'),
   printing('p-bolt-token', BOLT_TOKEN, 'Lightning Bolt', 'tsld', '1', 'token'),
+  printing('p-brainstorm', BRAINSTORM, 'Brainstorm', 'ice', '61'),
+  printing('p-sprite', SPRITE_TOKEN, 'Brainstorm Sprite', 'tcmr', '3', 'token'),
 ];
 
-/** A tiny stand-in for the two findMany queries the resolver sends. */
+type NameFilter = { in?: string[]; startsWith?: string; contains?: string };
+
+function matchesFilter(filter: NameFilter, name: string) {
+  const n = name.toLowerCase();
+  if (filter.in) return filter.in.some((value) => value.toLowerCase() === n);
+  if (filter.startsWith) return n.startsWith(filter.startsWith.toLowerCase());
+  if (filter.contains) return n.includes(filter.contains.toLowerCase());
+  return false;
+}
+
+/** A tiny stand-in for the findMany queries the resolver sends (all case-insensitive). */
 function makeDb() {
   const findMany = jest.fn(
-    ({
-      where,
-    }: {
-      where: { name?: { in: string[] }; OR?: { name: { startsWith: string } }[] };
-    }) => {
-      if (where.name) {
-        const names = where.name.in.map((n) => n.toLowerCase());
-        return Promise.resolve(catalog.filter((p) => names.includes(p.name.toLowerCase())));
-      }
-      const prefixes = (where.OR ?? []).map((o) => o.name.startsWith.toLowerCase());
-      return Promise.resolve(
-        catalog.filter((p) => prefixes.some((pre) => p.name.toLowerCase().startsWith(pre))),
-      );
+    ({ where }: { where: { name?: NameFilter; OR?: { name: NameFilter }[] } }) => {
+      const filters = where.name ? [where.name] : (where.OR ?? []).map((o) => o.name);
+      return Promise.resolve(catalog.filter((p) => filters.some((f) => matchesFilter(f, p.name))));
     },
   );
   return { cardCatalog: { findMany } };
@@ -134,9 +138,18 @@ describe('CardResolver', () => {
       '1 Lightnig Bolt\n1 Lightning Bolt (XYZ)\n1 Lightning Bolt (M10) 999',
     );
     expect(matches).toEqual([
-      { found: false, reason: 'No card named "Lightnig Bolt"' },
-      { found: false, reason: 'No printing of "Lightning Bolt" in XYZ' },
-      { found: false, reason: 'No printing of "Lightning Bolt" in M10 #999' },
+      { found: false, reason: 'No card named "Lightnig Bolt"', unknownName: true },
+      // The card exists, so it can still be imported as any printing.
+      {
+        found: false,
+        reason: 'No printing of "Lightning Bolt" in XYZ',
+        suggestion: 'Lightning Bolt',
+      },
+      {
+        found: false,
+        reason: 'No printing of "Lightning Bolt" in M10 #999',
+        suggestion: 'Lightning Bolt',
+      },
     ]);
   });
 
@@ -166,5 +179,43 @@ describe('CardResolver', () => {
   it('does not query for an empty list', async () => {
     await expect(resolver.resolve([])).resolves.toEqual([]);
     expect(db.cardCatalog.findMany).not.toHaveBeenCalled();
+  });
+
+  describe('suggest', () => {
+    it('suggests the closest card name for misspelt names, with one query', async () => {
+      const suggestions = await resolver.suggest([
+        'Lightening Bolt',
+        'Brainstrom',
+        'Bonecrusher Gaint',
+      ]);
+      expect(suggestions).toEqual(
+        new Map([
+          ['lightening bolt', 'Lightning Bolt'],
+          // Two neighbouring letters swapped count as one edit.
+          ['brainstrom', 'Brainstorm'],
+          // Close to the front face: the suggestion is the whole card name.
+          ['bonecrusher gaint', 'Bonecrusher Giant // Stomp'],
+        ]),
+      );
+      expect(db.cardCatalog.findMany).toHaveBeenCalledTimes(1);
+    });
+
+    it('suggests nothing when no real card is close', async () => {
+      // "Brainstorm Sprit" is one letter from a token, which is never suggested.
+      const suggestions = await resolver.suggest(['Nope', 'Brainstorm Sprit', 'Totally Unknown']);
+      expect(suggestions.size).toBe(0);
+    });
+
+    it('does not query when a name has no word or prefix to search for', async () => {
+      await expect(resolver.suggest(['?!', 'x'])).resolves.toEqual(new Map());
+      expect(db.cardCatalog.findMany).not.toHaveBeenCalled();
+    });
+  });
+
+  it('counts edits, with a swap of neighbouring letters as one', () => {
+    expect(editDistance('bolt', 'bolt')).toBe(0);
+    expect(editDistance('lightening bolt', 'lightning bolt')).toBe(1);
+    expect(editDistance('brainstrom', 'brainstorm')).toBe(1);
+    expect(editDistance('opt', 'nope')).toBe(2);
   });
 });

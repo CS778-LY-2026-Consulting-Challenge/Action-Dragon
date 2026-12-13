@@ -140,6 +140,27 @@ describe('POST /api/import/decklist', () => {
       .expect(401);
   });
 
+  it('suggests a card for a misspelt name or a printing that does not exist', async () => {
+    const misspelt = name.replace('Test', 'Tset');
+    const text = [`4 ${misspelt}`, `1 ${name} (ZI9)`].join(String.fromCharCode(10));
+
+    const res = await request(app.getHttpServer())
+      .post('/api/import/decklist/preview')
+      .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: userId }))
+      .send({ text })
+      .expect(200);
+
+    expect(res.body.data.lines).toEqual([
+      expect.objectContaining({
+        line: 1,
+        name: misspelt,
+        reason: `No card named "${misspelt}"`,
+        suggestion: name,
+      }),
+      expect.objectContaining({ line: 2, oracleId: null, suggestion: name }),
+    ]);
+  });
+
   it('imports matched lines into the wishlist and lists the rest by line number', async () => {
     const text = [
       `4 ${name.toLowerCase()}`,
@@ -156,6 +177,35 @@ describe('POST /api/import/decklist', () => {
     expect(res.body).toEqual({
       data: {
         addedCount: 9,
+        rows: [
+          {
+            oracleId,
+            cardId: null,
+            name,
+            status: 'new',
+            lines: [1, 6],
+            added: 6,
+            quantity: 6,
+          },
+          {
+            oracleId,
+            cardId: setPrintingId,
+            name,
+            status: 'new',
+            lines: [2],
+            added: 1,
+            quantity: 1,
+          },
+          {
+            oracleId: faceOracleId,
+            cardId: null,
+            name: `${front} // Zz Import Back ${run}`,
+            status: 'new',
+            lines: [3],
+            added: 2,
+            quantity: 2,
+          },
+        ],
         skipped: [
           { line: 4, reason: `No card named "Zz Nope ${run}"` },
           { line: 7, reason: `No printing of "${name}" in ZZZ` },
@@ -175,6 +225,18 @@ describe('POST /api/import/decklist', () => {
 
     expect(res.body.data).toEqual({
       addedCount: 2,
+      rows: [
+        { oracleId, cardId: null, name, status: 'merged', lines: [1], added: 1, quantity: 7 },
+        {
+          oracleId,
+          cardId: setPrintingId,
+          name,
+          status: 'merged',
+          lines: [3],
+          added: 1,
+          quantity: 2,
+        },
+      ],
       skipped: [{ line: 2, reason: `Your wishlist can hold at most 99 copies of "${name}"` }],
     });
     expect(await wishlist()).toEqual([

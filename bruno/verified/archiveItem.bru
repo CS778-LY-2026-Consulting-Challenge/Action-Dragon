@@ -1,0 +1,17 @@
+meta {
+  name: Archive owned inventory
+  type: http
+  seq: 88.3
+}
+
+delete {
+  url: {{baseUrl}}/items/{{qaItemId}}
+  body: none
+  auth: none
+}
+
+tests {
+  test("Archive owned inventory", function () {
+    expect(res.getStatus()).to.equal(204);
+  });
+}

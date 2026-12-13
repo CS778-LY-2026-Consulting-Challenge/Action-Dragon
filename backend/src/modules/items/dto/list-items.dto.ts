@@ -36,6 +36,14 @@ export class ListItemsDto {
   @Max(100)
   limit?: number;
 
+  // Part of a card name, any case. Spaces around it are ignored.
+  // 卡名里的任意一段，不分大小写。前后的空格会被去掉。
+  @IsOptional()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsString()
+  @MaxLength(100)
+  q?: string;
+
   /**
    * A query string carries "true" as text, and Boolean("false") is true, so
    * the value has to be compared rather than cast.

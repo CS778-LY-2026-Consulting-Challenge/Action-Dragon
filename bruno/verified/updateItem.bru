@@ -1,0 +1,22 @@
+meta {
+  name: Edit owned inventory
+  type: http
+  seq: 88.2
+}
+
+patch {
+  url: {{baseUrl}}/items/{{qaItemId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {"quantity":2}
+}
+
+tests {
+  test("Edit owned inventory", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.quantity).to.equal(2);
+  });
+}

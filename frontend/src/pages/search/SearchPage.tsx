@@ -459,8 +459,9 @@ function ResultRow({ card, query }: { card: CardGroup; query: string }) {
 }
 
 const secondaryButton = 'button button-secondary';
+// The border is what shows keyboard users which suggestion Enter opens, so it needs 3:1.
 const activeOption =
-  'border-[rgba(174,159,255,.17)] bg-[linear-gradient(100deg,rgba(154,137,255,.16),rgba(255,255,255,.025))]';
+  'border-[rgba(174,159,255,.6)] bg-[linear-gradient(100deg,rgba(154,137,255,.16),rgba(255,255,255,.025))]';
 
 function StatusMessage({
   icon,

@@ -1,0 +1,25 @@
+meta {
+  name: Accept a pending trade
+  type: http
+  seq: 89
+}
+
+patch {
+  url: {{baseUrl}}/trades/requests/{{acceptTradeId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "status": "ACCEPTED"
+  }
+}
+
+tests {
+  test("Pending request becomes ACCEPTED", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getEnvVar("acceptTradeId"));
+    expect(res.getBody().data.status).to.equal("ACCEPTED");
+  });
+}

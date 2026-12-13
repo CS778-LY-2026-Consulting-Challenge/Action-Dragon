@@ -86,6 +86,13 @@ const tables = {
     'updated_at',
     'responded_at',
     'completed_at',
+    'requester_completed_at',
+    'owner_completed_at',
+    'requested_card_id',
+    'requested_card_name',
+    'requested_finish',
+    'requested_condition',
+    'requested_language',
   ],
   messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at'],
 } as const;

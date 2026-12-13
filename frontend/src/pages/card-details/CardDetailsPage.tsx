@@ -4,7 +4,9 @@ import { CardThumb } from '../../components/CardThumb';
 import { Icon, type IconName } from '../../components/Icons';
 import { ManaCost } from '../../components/ManaCost';
 import { Toast } from '../../components/Toast';
-import type { CardPrinting } from '../../types/api';
+import type { CardPrinting, CollectionItem } from '../../types/api';
+import { finishLabel } from '../collection/ItemFields';
+import { AddToCollectionDialog } from './AddToCollectionDialog';
 import { AddToWishlistDialog, type SavedWishlistItem } from './AddToWishlistDialog';
 import {
   capitalise,
@@ -40,6 +42,10 @@ function CardDetails({ oracleId }: { oracleId: string }) {
   const [saved, setSaved] = useState<SavedWishlistItem | null>(null);
   const closeToast = useCallback(() => setSaved(null), []);
   const closeWishlist = useCallback(() => setWishlistOpen(false), []);
+  const [collectionOpen, setCollectionOpen] = useState(false);
+  const [added, setAdded] = useState<CollectionItem | null>(null);
+  const closeAdded = useCallback(() => setAdded(null), []);
+  const closeCollection = useCallback(() => setCollectionOpen(false), []);
 
   const printings = card.printings;
   const selectedIndex = Math.max(
@@ -204,16 +210,15 @@ function CardDetails({ oracleId }: { oracleId: string }) {
             </div>
           )}
 
-          <div className="fixed inset-x-0 bottom-0 z-20 border-t border-line bg-[rgba(11,12,17,.88)] px-4 py-3 backdrop-blur-xl lg:static lg:mt-6 lg:flex lg:flex-row-reverse lg:items-center lg:justify-end lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
+          <div className="bottom-bar-mobile fixed inset-x-0 bottom-0 z-20 border-t border-line bg-[rgba(11,12,17,.88)] px-4 py-3 backdrop-blur-xl lg:static lg:mt-6 lg:flex lg:flex-row-reverse lg:items-center lg:justify-end lg:gap-4 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none">
             <p className="mb-2 truncate text-sm text-muted lg:mb-0" aria-live="polite">
               Selected: {printingLabel(selected)}
             </p>
             <div className="flex gap-2 lg:gap-3">
               <button
                 type="button"
-                disabled
-                aria-describedby="collection-soon"
-                className="button button-secondary flex-1 whitespace-nowrap max-lg:px-3 max-lg:text-sm lg:flex-none"
+                onClick={() => setCollectionOpen(true)}
+                className="button button-primary flex-1 whitespace-nowrap max-lg:px-3 max-lg:text-sm lg:flex-none"
               >
                 <Icon name="layers" className="h-4 w-4" />
                 Add to collection
@@ -227,9 +232,6 @@ function CardDetails({ oracleId }: { oracleId: string }) {
                 Add to wishlist
               </button>
             </div>
-            <span id="collection-soon" className="sr-only">
-              Coming with the Collection feature.
-            </span>
           </div>
 
           <dl className="mt-6 divide-y divide-line border-y border-line text-sm">
@@ -336,6 +338,32 @@ function CardDetails({ oracleId }: { oracleId: string }) {
             </Link>
           }
           onClose={closeToast}
+        />
+      )}
+      <AddToCollectionDialog
+        open={collectionOpen}
+        onClose={closeCollection}
+        onSaved={(item) => {
+          // One toast at a time at the bottom of the screen.
+          setSaved(null);
+          setAdded(item);
+        }}
+        name={name}
+        printing={selected}
+      />
+      {added && (
+        <Toast
+          title="Added to collection"
+          detail={`${name} · ${finishLabel(added.finish)} · ${added.condition === 'UNKNOWN' ? 'Condition not sure' : added.condition} · You have ${added.quantity}`}
+          action={
+            <Link
+              to="/collection"
+              className="text-sm font-semibold text-violet-bright hover:underline"
+            >
+              View
+            </Link>
+          }
+          onClose={closeAdded}
         />
       )}
     </section>

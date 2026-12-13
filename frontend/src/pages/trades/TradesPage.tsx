@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { listTradeRequests, type Direction, type TradeRequest } from '../../api/trades';
 import { TradeLookup } from '../../components/TradeLookup';
-import { TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
+import { tradeDisplayStatus, TradeStatusBadge, TradeTime } from '../../components/TradeDisplay';
 import type { Page } from '../../types/api';
 
 const labels = { incoming: 'Incoming', outgoing: 'Outgoing' } as const;
@@ -67,6 +67,13 @@ function RequestList({ direction }: { direction: Direction }) {
 
   useEffect(() => {
     const controller = new AbortController();
+    let pending = true;
+    function refreshWhenVisible() {
+      if (document.hidden || (pending && query.cursor === null)) return;
+      load(null);
+    }
+    window.addEventListener('focus', refreshWhenVisible);
+    document.addEventListener('visibilitychange', refreshWhenVisible);
     listTradeRequests(direction, query.cursor, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -81,8 +88,15 @@ function RequestList({ direction }: { direction: Direction }) {
           setPage({ items: [], nextCursor: null });
           setStatus('login');
         } else setStatus('error');
+      })
+      .finally(() => {
+        pending = false;
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.removeEventListener('focus', refreshWhenVisible);
+      document.removeEventListener('visibilitychange', refreshWhenVisible);
+    };
   }, [direction, query]);
 
   function load(cursor: string | null) {
@@ -92,6 +106,13 @@ function RequestList({ direction }: { direction: Direction }) {
 
   return (
     <div aria-label={labels[direction] + ' requests'} role="region" className="space-y-4">
+      <button
+        className="button button-secondary"
+        disabled={status === 'loading' && query.cursor === null}
+        onClick={() => load(null)}
+      >
+        Refresh
+      </button>
       {page.items.length > 0 && <Rows direction={direction} items={page.items} />}
       {status === 'ready' && page.nextCursor && (
         <button className="button button-secondary" onClick={() => load(page.nextCursor)}>
@@ -151,7 +172,7 @@ function Rows({
             <h2 className="min-w-0 break-words text-lg font-semibold">
               {trade.cardName} <span className="text-sm text-muted">×{trade.quantity}</span>
             </h2>
-            <TradeStatusBadge status={trade.status} />
+            <TradeStatusBadge status={tradeDisplayStatus(trade)} />
           </div>
           <div className="flex flex-wrap justify-between gap-2 text-sm">
             <span className="min-w-0 break-words">
@@ -186,14 +207,18 @@ function Rows({
 function samples(direction: Direction): TradeRequest[] {
   const incoming = direction === 'incoming';
   return (incoming ? ['Lightning Bolt', 'Sol Ring'] : ['Counterspell', 'Birds of Paradise']).map(
-    (cardName, i) => ({
-      id: 'sample-' + direction + '-' + (i + 1),
-      cardName,
-      quantity: 1,
-      requester: { displayName: incoming ? ['Ari', 'Mia'][i] : 'You' },
-      owner: { displayName: incoming ? 'You' : ['Sam', 'Kai'][i] },
-      status: i === 0 ? 'PENDING' : incoming ? 'ACCEPTED' : 'COMPLETED',
-      createdAt: i === 0 ? '2026-12-03T22:00:00Z' : '2026-12-02T22:00:00Z',
-    }),
+    (cardName, i) => {
+      const status = i === 0 ? 'PENDING' : incoming ? 'ACCEPTED' : 'COMPLETED';
+      return {
+        id: 'sample-' + direction + '-' + (i + 1),
+        cardName,
+        quantity: 1,
+        requester: { displayName: incoming ? ['Ari', 'Mia'][i] : 'You' },
+        owner: { displayName: incoming ? 'You' : ['Sam', 'Kai'][i] },
+        status,
+        viewerStatus: status,
+        createdAt: i === 0 ? '2026-12-03T22:00:00Z' : '2026-12-02T22:00:00Z',
+      };
+    },
   );
 }

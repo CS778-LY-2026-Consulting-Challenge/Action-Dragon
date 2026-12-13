@@ -1,0 +1,18 @@
+meta {
+  name: List public meeting venues
+  type: http
+  seq: 26
+}
+
+get {
+  url: {{baseUrl}}/venues
+  body: none
+  auth: none
+}
+
+tests {
+  test("Active venue list includes the fixture venue", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.items.map(v => v.id)).to.include(bru.getEnvVar("venueId"));
+  });
+}

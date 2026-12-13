@@ -223,7 +223,7 @@ export function AddToWishlistDialog({
                 </button>
               </div>
             </div>
-            <p className="mt-3 text-sm text-subtle">
+            <p className="mt-3 text-sm text-muted">
               {choice === 'any'
                 ? `Saved as Any printing: offers of any ${name} will match.`
                 : `Saved as Specific printing: only offers of ${printingShort(printing)} will match.`}

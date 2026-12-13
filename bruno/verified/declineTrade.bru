@@ -1,0 +1,25 @@
+meta {
+  name: Decline a pending trade
+  type: http
+  seq: 90
+}
+
+patch {
+  url: {{baseUrl}}/trades/requests/{{declineTradeId}}
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "status": "DECLINED"
+  }
+}
+
+tests {
+  test("Pending request becomes DECLINED", function () {
+    expect(res.getStatus()).to.equal(200);
+    expect(res.getBody().data.id).to.equal(bru.getEnvVar("declineTradeId"));
+    expect(res.getBody().data.status).to.equal("DECLINED");
+  });
+}

@@ -1,0 +1,22 @@
+meta {
+  name: Create a disposable inventory row
+  type: http
+  seq: 88.1
+}
+
+post {
+  url: {{baseUrl}}/items
+  body: json
+  auth: none
+}
+
+body:json {
+  {"cardId":"{{cardId}}","quantity":1,"language":"qa-bruno"}
+}
+
+tests {
+  test("Create a disposable inventory row", function () {
+    expect(res.getStatus()).to.equal(201);
+    bru.setVar("qaItemId", res.getBody().data.id);
+  });
+}
