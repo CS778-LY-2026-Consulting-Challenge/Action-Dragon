@@ -145,7 +145,7 @@ for (const radius of tierList) {
   console.log(
     `\nRadius ${radius} m: scanned ${r.cellsScanned} cells, ${r.total} matches, showing ${r.pins.length}${r.truncated ? ' (capped)' : ''}`,
   );
-  for (const p of r.pins.slice(0, 2))
+  for (const p of r.pins.slice(0, 3))
     console.log(`  user ${p.userId}: ${p.count} item(s), ${p.approx}`);
 }
 

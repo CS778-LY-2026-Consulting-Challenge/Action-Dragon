@@ -15,6 +15,7 @@ import { TradesPage } from '../pages/trades/TradesPage';
 import { TradeDetailsPage } from '../pages/trade-details/TradeDetailsPage';
 import { ChatsPage } from '../pages/chats/ChatsPage';
 import { ChatPage } from '../pages/chat/ChatPage';
+import { MatchPage } from '../pages/nearby/NearbyLeaflet';
 export function AppRoutes() {
   return (
     <Routes>
@@ -29,6 +30,7 @@ export function AppRoutes() {
         <Route path="/trades" element={<TradesPage />} />
         <Route path="/chats" element={<ChatsPage />} />
         <Route path="/trades/:id/chat" element={<ChatPage />} />
+        <Route path="/nearbymatch" element={<MatchPage />} />
         {/* Signed-out visitors are sent to /login?next=… and brought back afterwards. */}
         <Route element={<RequireAuth />}>
           <Route path="/profile" element={<ProfilePage />} />
