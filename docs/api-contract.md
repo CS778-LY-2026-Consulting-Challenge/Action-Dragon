@@ -46,7 +46,7 @@
 | Hardian / Nora | `GET /trades/matches`                | 本人     | 已实现¹      | wishlistItemId?, radiusKm?, cursor?, limit?                                     | 200 Page<Match>，区域授权和可交换库存                              |
 | Pony           | `GET /trades/matches/counts`         | 本人     | 已实现¹      | radiusKm?                                                                       | 200 {radiusKm,counts}，每个心愿项的匹配数，供心愿单标记            |
 | Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹      | direction? (incoming/outgoing), status?, cursor?, limit?                        | 200 Page<Trade>                                                    |
-| Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId} 或 {items: [{itemId, quantity}]}                                        | 201 Trade，状态 PENDING、venue=null                    |
+| Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId} 或 {items: [{itemId, quantity}]}                                       | 201 Trade，状态 PENDING、venue=null                                |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方 | 已实现¹      | Trade UUID                                                                      | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
 | Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹      | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
