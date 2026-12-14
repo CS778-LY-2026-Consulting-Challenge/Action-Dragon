@@ -88,6 +88,15 @@ describe('/api/trades/requests', () => {
       }),
       db.cardCatalog.create({
         data: {
+          id: replacementCardId,
+          name: 'Replacement',
+          oracleId: randomUUID(),
+          setCode: 'test',
+          collectorNumber: '2',
+        },
+      }),
+      db.cardCatalog.create({
+        data: {
           id: cardId,
           name: 'Trade test card',
           oracleId: randomUUID(),
@@ -431,15 +440,6 @@ describe('/api/trades/requests', () => {
   );
 
   it('pins the requested printing through acceptance, settlement and later inventory edits', async () => {
-    await db.cardCatalog.create({
-      data: {
-        id: replacementCardId,
-        name: 'Replacement',
-        oracleId: randomUUID(),
-        setCode: 'test',
-        collectorNumber: '2',
-      },
-    });
     const source = await item();
     const edit = (changes: object) =>
       request(app.getHttpServer())
@@ -889,5 +889,105 @@ describe('/api/trades/requests', () => {
         db.area.deleteMany({ where: { id: { in: [areaId, far] } } }),
       ]);
     }
+  });
+  it('validates basket quantities, ownership and duplicate lots before creating a request', async () => {
+    const first = await item();
+    const mine = await db.item.create({
+      data: {
+        collectionId: requesterCollectionId,
+        cardId,
+        quantity: 1,
+        tradeQuantity: 1,
+        language: 'ko',
+      },
+    });
+    const line = { itemId: first.id, quantity: 1 };
+    for (const body of [
+      { items: [] },
+      { itemId: first.id, items: [line] },
+      { items: [line, line] },
+      { items: [{ ...line, quantity: 0 }] },
+      { items: [{ ...line, quantity: 1.5 }] },
+      { items: [line, { itemId: mine.id, quantity: 1 }] },
+    ])
+      await post(body, otherRequesterId).expect(400);
+    await post({ items: [{ ...line, quantity: 2 }] }, requesterId).expect(409);
+    expect(await db.tradeLine.count({ where: { itemId: first.id } })).toBe(0);
+  });
+
+  it('serializes overlapping requests that list the same lots in opposite orders', async () => {
+    const lots = await Promise.all([item(), item()]);
+    const items = lots.map((lot) => ({ itemId: lot.id, quantity: 1 }));
+    const reversed = [...items].reverse();
+    const attempts = await Promise.all(
+      [items, reversed].map((lines) => post({ items: lines }, requesterId)),
+    );
+    expect(attempts.map((r) => r.status).sort()).toEqual([201, 409]);
+    const a = attempts.find((r) => r.status === 201)!.body.data.id;
+    const b = (await post({ items: reversed }, otherRequesterId).expect(201)).body.data.id;
+    const decisions = await Promise.all([a, b].map((id) => patch(id, 'ACCEPTED', ownerId)));
+    expect(decisions.map((r) => r.status).sort()).toEqual([200, 409]);
+    const winner = decisions[0].status === 200 ? a : b;
+    const loser = winner === a ? b : a;
+    await patch(winner, 'CANCELLED', ownerId).expect(200);
+    await patch(loser, 'ACCEPTED', ownerId).expect(200);
+  });
+
+  it('reserves all requested copies and settles a multi-card trade atomically on retry', async () => {
+    const lots = (await Promise.all([item(), item()])).sort((a, b) => a.id.localeCompare(b.id));
+    const [first, second] = lots;
+    await db.item.update({
+      where: { id: first.id },
+      data: { language: 'it', quantity: 3, tradeQuantity: 3 },
+    });
+    await db.item.update({
+      where: { id: second.id },
+      data: { cardId: replacementCardId, quantity: 2, tradeQuantity: 2 },
+    });
+    const items = [
+      { itemId: first.id, quantity: 2 },
+      { itemId: second.id, quantity: 2 },
+    ];
+    const { id, items: saved } = (await post({ items }, requesterId).expect(201)).body.data;
+    expect(saved).toMatchObject(items);
+    await post({ itemId: second.id }, requesterId).expect(409);
+    const competing = await pending(second.id, otherRequesterId);
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await patch(competing, 'ACCEPTED', ownerId).expect(409);
+    expect((await detail(competing, ownerId)).body.data.itemUnavailable).toBe(true);
+    await patch(id, 'COMPLETED', ownerId).expect(200);
+    // The second lot cannot fit. Even the first lot must stay with its owner.
+    const full = await db.item.create({
+      data: { collectionId: requesterCollectionId, cardId: replacementCardId, quantity: 9998 },
+    });
+    await patch(id, 'COMPLETED', requesterId).expect(409);
+    expect(await db.item.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({
+      quantity: 3,
+      tradeQuantity: 3,
+    });
+    expect(
+      await db.item.count({
+        where: { collectionId: requesterCollectionId, cardId, language: 'it' },
+      }),
+    ).toBe(0);
+    await db.item.update({ where: { id: full.id }, data: { quantity: 9997 } });
+    await patch(id, 'COMPLETED', requesterId).expect(200);
+    await patch(id, 'COMPLETED', requesterId).expect(200);
+    expect(await db.item.findUniqueOrThrow({ where: { id: first.id } })).toMatchObject({
+      quantity: 1,
+      tradeQuantity: 1,
+    });
+    expect(await db.item.findUniqueOrThrow({ where: { id: second.id } })).toMatchObject({
+      archivedAt: expect.any(Date),
+      tradeQuantity: 0,
+    });
+    expect(await db.item.findUniqueOrThrow({ where: { id: full.id } })).toMatchObject({
+      quantity: 9999,
+    });
+    expect(
+      await db.item.findFirstOrThrow({
+        where: { collectionId: requesterCollectionId, cardId, language: 'it' },
+      }),
+    ).toMatchObject({ quantity: 2 });
   });
 });

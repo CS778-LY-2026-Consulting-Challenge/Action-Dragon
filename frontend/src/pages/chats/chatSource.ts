@@ -9,6 +9,7 @@ export interface ChatTrade {
   requester: PublicUser;
   owner: PublicUser;
   cardName: string;
+  items?: import('../../api/trades').TradeCard[];
   status: TradeStatus;
   createdAt: string;
 }

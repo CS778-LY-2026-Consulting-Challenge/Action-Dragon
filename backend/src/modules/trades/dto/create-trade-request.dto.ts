@@ -1,6 +1,37 @@
-import { IsUUID } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  ArrayNotEmpty,
+  IsArray,
+  IsInt,
+  IsObject,
+  IsUUID,
+  Max,
+  Min,
+  ValidateIf,
+  ValidateNested,
+} from 'class-validator';
+import { MAX_COPIES } from '@/modules/items/dto/create-item.dto';
 
-export class CreateTradeRequestDto {
+export class RequestedLotDto {
   @IsUUID()
   itemId: string;
+
+  @IsInt()
+  @Min(1)
+  @Max(MAX_COPIES)
+  quantity: number;
+}
+
+export class CreateTradeRequestDto {
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsUUID()
+  itemId?: string;
+
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsArray()
+  @ArrayNotEmpty()
+  @IsObject({ each: true })
+  @ValidateNested({ each: true })
+  @Type(() => RequestedLotDto)
+  items?: RequestedLotDto[];
 }

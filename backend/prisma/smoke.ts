@@ -94,6 +94,17 @@ const tables = {
     'requested_condition',
     'requested_language',
   ],
+  trade_lines: [
+    'trade_id',
+    'item_id',
+    'position',
+    'quantity',
+    'card_id',
+    'card_name',
+    'finish',
+    'condition',
+    'language',
+  ],
   messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at'],
 } as const;
 async function inventory(db: PrismaClient) {
@@ -109,9 +120,9 @@ async function inventory(db: PrismaClient) {
   const constraints = await db.$queryRaw<
     { kind: string; count: number }[]
   >`SELECT c.contype::text AS kind,count(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid WHERE t.relnamespace='public'::regnamespace AND t.relname=ANY(${Object.keys(tables)}::text[]) GROUP BY 1 ORDER BY 1`;
-  assert.equal(constraints.find((c) => c.kind === 'f')?.count, 13);
-  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 10);
-  assert.equal(constraints.find((c) => c.kind === 'c')?.count, 10);
+  assert.equal(constraints.find((c) => c.kind === 'f')?.count, 15);
+  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 11);
+  assert.equal(constraints.find((c) => c.kind === 'c')?.count, 11);
   const partial = await db.$queryRaw<
     { name: string }[]
   >`SELECT indexrelid::regclass::text AS name FROM pg_index WHERE indpred IS NOT NULL AND indisunique AND indrelid IN ('wishlist_items'::regclass,'trade_requests'::regclass,'items'::regclass) ORDER BY 1`;
@@ -213,7 +224,7 @@ async function verifyTradeRequests(db: PrismaClient, reader: PrismaClient) {
     );
     await rejected(
       db,
-      'request for two copies',
+      'change the quantity of an existing request',
       '23514',
       Prisma.sql`UPDATE trade_requests SET quantity=2 WHERE id=${tradeId}::uuid`,
     );

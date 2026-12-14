@@ -46,7 +46,7 @@
 | Hardian / Nora | `GET /trades/matches`                | 本人     | 已实现¹      | wishlistItemId?, radiusKm?, cursor?, limit?                                     | 200 Page<Match>，区域授权和可交换库存                              |
 | Pony           | `GET /trades/matches/counts`         | 本人     | 已实现¹      | radiusKm?                                                                       | 200 {radiusKm,counts}，每个心愿项的匹配数，供心愿单标记            |
 | Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹      | direction? (incoming/outgoing), status?, cursor?, limit?                        | 200 Page<Trade>                                                    |
-| Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId}                                                                        | 201 Trade，状态 PENDING、quantity=1、venue=null                    |
+| Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId} 或 {items: [{itemId, quantity}]}                                        | 201 Trade，状态 PENDING、venue=null                    |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方 | 已实现¹      | Trade UUID                                                                      | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
 | Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹      | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
@@ -85,13 +85,13 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 `GET /api/trades/matches/counts` 与上述列表使用同一套授权、距离和库存规则，radiusKm 同样为 1–100，默认 25，不接受其他参数。返回 `{radiusKm, counts}`，counts 以本人心愿项 ID 为键，值等于带该 wishlistItemId 时列表的总条数；没有匹配的心愿项不出现在 counts 中。请求人未授权或未选区域时同样返回 403。
 
-`POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体只接受 `{itemId}`。成功返回 201，交易初始为 `PENDING`，数量为 1，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求每笔占用一张。隔离库回归入口见[集成报告](integration-report.md)。
+`POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体支持 `{itemId}`（一张）或 `{items: [{itemId, quantity}, ...]}`。一笔请求只涉及同一卡主，每个库存批次只能出现一次，张数为 1–9999 的整数。列表、详情和写入响应的 `items` 按提交顺序列出每个批次的名称、印次 ID、工艺、品相、语言和张数。顶层 itemId、cardName 和 quantity 保留首个批次的信息。成功返回 201，交易初始为 `PENDING`，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求按每个批次的请求张数占用库存。隔离库回归入口见[集成报告](integration-report.md)。
 
 PATCH /trades/requests/:id 的请求体只允许 status 和 venueId 二选一，缺少两者或同时提交返回 400。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
 
 GET /venues 分页返回启用的公共地点，支持 areaId 和 UUID 游标。聊天不是选点的前置条件。任一方可在已接受且无人确认收卡时单独提交 {venueId}。地点对双方可见，停用或不存在的地点返回 404。地点更新不影响交易状态与库存。
 
-PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临时占用一张。交易双方分别提交 COMPLETED 确认自己的交易，重试保留首次确认时间。共享 status 在两人均确认后变为 COMPLETED。列表、详情和更新响应的 viewerStatus 与 viewerCompletedAt 表示当前登录人的状态和确认时间，status 筛选仍按共享状态。双方均未确认时任一方可取消已接受请求；单方确认后暂时返回 409，最终取消规则待定。双方均确认时，在同一事务内将请求中的一张卡从卡主转给请求人。卡主的在册数量和可交易数量各减一，最后一张转出时归档原批次以保留交易记录。请求人的最早活跃收藏夹接收此卡，如无活跃收藏夹则创建。相同印次、工艺、品相和语言合并计数，收到的这一张默认不挂出交易。单方确认和取消不转移卡片。非参与者返回 404。
+PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提交 COMPLETED 确认自己的交易，重试保留首次确认时间。共享 status 在两人均确认后变为 COMPLETED。列表、详情和更新响应的 viewerStatus 与 viewerCompletedAt 表示当前登录人的状态和确认时间，status 筛选仍按共享状态。双方均未确认时任一方可取消已接受请求；单方确认后暂时返回 409，最终取消规则待定。双方均确认时，在同一事务内将请求中的全部卡牌从卡主转给请求人。卡主各批次的在册数量和可交易数量按该批次的交易张数扣减，最后一张转出时归档原批次以保留交易记录。请求人的最早活跃收藏夹接收此卡，如无活跃收藏夹则创建。相同印次、工艺、品相和语言合并计数，收到的卡牌默认不挂出交易。单方确认和取消不转移卡片。非参与者返回 404。
 
 列表和详情使用 `itemUnavailable` 标记暂时无法接受的待处理请求。当库存批次或收藏夹归档，或可交易数量已全部预留（含可交易数量为零）时，该字段为 `true`。请求保留 `PENDING` 状态，卡主仍可拒绝，请求人仍可撤回。此时卡主尝试接受会收到 409。库存恢复可用后，重新读取请求即可接受。其他交易状态的此字段为 `false`。
 

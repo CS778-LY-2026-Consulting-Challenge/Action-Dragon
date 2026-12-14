@@ -1,3 +1,4 @@
+import { tradeCardNames } from '../../api/trades';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Icon } from '../../components/Icons';
@@ -89,7 +90,7 @@ function TradeList({ source, userId, preview, verify }: Session) {
                   <p className="break-words font-semibold">{other.displayName}</p>
                   <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
                     <Icon name="layers" className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-                    <span className="break-words">{trade.cardName}</span>
+                    <span className="break-words">{tradeCardNames(trade)}</span>
                   </p>
                 </div>
                 <div className="flex items-center gap-4">

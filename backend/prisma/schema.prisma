@@ -168,6 +168,7 @@ model Item {
   collection    Collection     @relation(fields: [collectionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   card          CardCatalog    @relation(fields: [cardId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   trades        TradeRequest[]
+  tradeLines    TradeLine[]
 
   @@index([collectionId])
   @@index([cardId, tradeQuantity])
@@ -215,6 +216,7 @@ model TradeRequest {
   owner                User        @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   item                 Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   venue                Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lines                TradeLine[]
   messages             Message[]
 
   @@index([requesterId, status])
@@ -222,6 +224,24 @@ model TradeRequest {
   @@index([itemId, status])
   @@index([venueId])
   @@map("trade_requests")
+}
+
+model TradeLine {
+  tradeId   String    @map("trade_id") @db.Uuid
+  itemId    String    @map("item_id") @db.Uuid
+  position  Int
+  quantity  Int
+  cardId    String    @map("card_id") @db.Uuid
+  cardName  String    @map("card_name")
+  finish    Finish
+  condition Condition
+  language  String?   @db.VarChar(16)
+  trade     TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  item      Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tradeId, itemId])
+  @@index([itemId])
+  @@map("trade_lines")
 }
 
 model Message {

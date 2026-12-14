@@ -32,6 +32,6 @@ export class TradesController {
 
   @Post()
   create(@CurrentUser('userId') userId: string, @Body() dto: CreateTradeRequestDto) {
-    return this.trades.create(userId, dto.itemId);
+    return this.trades.create(userId, dto);
   }
 }

@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { MAX_COPIES } from '@/modules/items/dto/create-item.dto';
 
-type SingleCardTrade = { itemId: string; ownerId: string; requesterId: string };
+type Participants = { ownerId: string; requesterId: string };
 
 async function receivingCollection(tx: Prisma.TransactionClient, userId: string) {
   const [active] = await tx.$queryRaw<{ id: string }[]>`
@@ -20,21 +20,21 @@ async function receivingCollection(tx: Prisma.TransactionClient, userId: string)
   return created.id;
 }
 
-// Both callers already hold the source item lock until their transaction commits.
+// Both callers already hold all source item locks until their transaction commits.
 export async function assertRequestedCard(tx: Prisma.TransactionClient, tradeId: string) {
-  const matches = await tx.$queryRaw<{ id: string }[]>`
-    SELECT t.id FROM trade_requests t JOIN items i ON i.id = t.item_id
-    WHERE t.id = ${tradeId}::uuid AND (i.card_id, i.finish, i.condition, i.language)
-      IS NOT DISTINCT FROM (t.requested_card_id, t.requested_finish, t.requested_condition, t.requested_language)
+  const changed = await tx.$queryRaw<{ id: string }[]>`
+    SELECT i.id FROM trade_lines t JOIN items i ON i.id = t.item_id
+    WHERE t.trade_id = ${tradeId}::uuid AND (i.card_id, i.finish, i.condition, i.language)
+      IS DISTINCT FROM (t.card_id, t.finish, t.condition, t.language)
   `;
-  if (!matches.length)
+  if (changed.length)
     throw new ConflictException('The offered card has changed since this request was created');
 }
 
-export async function transferTradeCopy(
+export async function transferTradeItems(
   tx: Prisma.TransactionClient,
   tradeId: string,
-  trade: SingleCardTrade,
+  trade: Participants,
 ) {
   // Reciprocal trades must take inventory locks in the same order. This also
   // serializes the first collection creation for a player receiving two cards.
@@ -42,32 +42,38 @@ export async function transferTradeCopy(
     SELECT id FROM users WHERE id IN (${trade.ownerId}::uuid, ${trade.requesterId}::uuid)
     ORDER BY id FOR NO KEY UPDATE
   `;
-  const [source] = await tx.$queryRaw<{ quantity: number }[]>`
-    SELECT i.quantity FROM items i JOIN collections c ON c.id = i.collection_id
-    WHERE i.id = ${trade.itemId}::uuid AND c.user_id = ${trade.ownerId}::uuid
-      AND i.archived_at IS NULL AND c.archived_at IS NULL AND i.trade_quantity > 0
-    FOR NO KEY UPDATE OF i FOR SHARE OF c
+  const sources = await tx.$queryRaw<
+    { id: string; quantity: number; copies: number; available: boolean }[]
+  >`
+    SELECT i.id, i.quantity, l.quantity AS copies,
+      (i.archived_at IS NULL AND c.archived_at IS NULL AND c.user_id = ${trade.ownerId}::uuid
+        AND i.trade_quantity >= l.quantity AND i.quantity >= l.quantity) AS available
+    FROM trade_lines l JOIN items i ON i.id = l.item_id JOIN collections c ON c.id = i.collection_id
+    WHERE l.trade_id = ${tradeId}::uuid ORDER BY i.id FOR NO KEY UPDATE OF i FOR SHARE OF c
   `;
-  if (!source) throw new ConflictException('The offered copy is no longer available');
+  if (!sources.length || sources.some((source) => !source.available))
+    throw new ConflictException('A requested card is no longer available');
   await assertRequestedCard(tx, tradeId);
   const collectionId = await receivingCollection(tx, trade.requesterId);
-  const credited = await tx.$executeRaw`
+  for (const source of sources) {
+    const credited = await tx.$executeRaw`
     INSERT INTO items (collection_id, card_id, finish, condition, language, printing_confirmed, quantity)
-    SELECT ${collectionId}::uuid, card_id, finish, condition, language, printing_confirmed, 1
-    FROM items WHERE id = ${trade.itemId}::uuid
+    SELECT ${collectionId}::uuid, card_id, finish, condition, language, printing_confirmed, ${source.copies}::integer
+    FROM items WHERE id = ${source.id}::uuid
     ON CONFLICT (collection_id, card_id, finish, condition, language) WHERE archived_at IS NULL
-    DO UPDATE SET quantity = items.quantity + 1,
+    DO UPDATE SET quantity = items.quantity + EXCLUDED.quantity,
                   printing_confirmed = items.printing_confirmed OR EXCLUDED.printing_confirmed,
                   updated_at = CURRENT_TIMESTAMP
-    WHERE items.quantity < ${MAX_COPIES}
+    WHERE items.quantity + EXCLUDED.quantity <= ${MAX_COPIES}
   `;
-  if (!credited) throw new ConflictException('The receiving collection is at its copy limit');
-  // Keep the historical item for trade details. Only live lots count as owned.
-  await tx.item.update({
-    where: { id: trade.itemId },
-    data:
-      source.quantity === 1
-        ? { archivedAt: new Date(), tradeQuantity: 0 }
-        : { quantity: { decrement: 1 }, tradeQuantity: { decrement: 1 } },
-  });
+    if (!credited) throw new ConflictException('The receiving collection is at its copy limit');
+    // Keep the historical item for trade details. Only live lots count as owned.
+    await tx.item.update({
+      where: { id: source.id },
+      data:
+        source.quantity === source.copies
+          ? { archivedAt: new Date(), tradeQuantity: 0 }
+          : { quantity: { decrement: source.copies }, tradeQuantity: { decrement: source.copies } },
+    });
+  }
 }

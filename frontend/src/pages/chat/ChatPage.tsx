@@ -1,3 +1,4 @@
+import { tradeCardNames } from '../../api/trades';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Icon } from '../../components/Icons';
@@ -149,7 +150,7 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
             </h2>
             <p className="mt-1 flex items-start gap-1.5 text-sm text-muted">
               <Icon name="layers" className="mt-0.5 h-4 w-4 shrink-0" />
-              {room.trade.cardName}
+              {tradeCardNames(room.trade)}
             </p>
           </div>
           <Status status={room.trade.status} />
