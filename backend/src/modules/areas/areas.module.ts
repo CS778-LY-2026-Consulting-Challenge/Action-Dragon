@@ -1,3 +1,6 @@
 import { Module } from '@nestjs/common';
-@Module({})
+import { AreasController } from './areas.controller';
+import { AreasService } from './areas.service';
+
+@Module({ controllers: [AreasController], providers: [AreasService] })
 export class AreasModule {}
