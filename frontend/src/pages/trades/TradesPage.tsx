@@ -217,6 +217,7 @@ function samples(direction: Direction): TradeRequest[] {
         owner: { displayName: incoming ? 'You' : ['Sam', 'Kai'][i] },
         status,
         viewerStatus: status,
+        awaitingYourReceipt: false,
         createdAt: i === 0 ? '2026-12-03T22:00:00Z' : '2026-12-02T22:00:00Z',
       };
     },

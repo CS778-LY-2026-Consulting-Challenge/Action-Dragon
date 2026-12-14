@@ -95,7 +95,29 @@ PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临�
 
 列表和详情使用 `itemUnavailable` 标记暂时无法接受的待处理请求。当库存批次或收藏夹归档，或可交易数量已全部预留（含可交易数量为零）时，该字段为 `true`。请求保留 `PENDING` 状态，卡主仍可拒绝，请求人仍可撤回。此时卡主尝试接受会收到 409。库存恢复可用后，重新读取请求即可接受。其他交易状态的此字段为 `false`。
 
-整笔交易仍为 `ACCEPTED` 且当前用户的 `viewerStatus` 已为 `COMPLETED` 时，列表和详情均显示本人已确认、正在等待对方。另一方仍可确认收卡。
+### 双方确认收卡（12 月 14 日）
+
+以下以 A、B 表示交易双方，卡主或请求人都可以先确认。首页 Open Trades 按共享 `status` 统计。交易列表、详情及 PATCH 响应中的 `awaitingYourReceipt` 是当前登录人的布尔字段，仅当对方已确认且正在等待本人确认时为 true。首页后续的收卡待办可复用此条件。
+
+| 已点击 Received | 列表与详情                                                                                                                                     | 该笔计入谁的 Open Trades | 收卡待办                 | 该笔计入谁的完成次数 |
+| --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------ | ------------------------ | -------------------- |
+| 无人（已接受）  | 双方看到 Accepted，可在实际收卡后确认                                                                                                          | 双方各 1                 | 无人收到对方已确认的提醒 | 双方均为 0           |
+| 仅 A            | A 看到 Receipt confirmed · Waiting for the other player；B 看到 Other player confirmed · Confirm when you receive your card，仍可点击 Received | 双方各 1                 | 仅 B                     | 双方均为 0           |
+| A 和 B          | 双方看到 Completed                                                                                                                             | 双方均为 0               | 无                       | 双方各 1             |
+
+验收时分别用卡主、请求人先确认各跑一遍。单方确认后，用双方账号按 `status=ACCEPTED` 查询时仍应找到该笔交易，按 `status=COMPLETED` 查询时均找不到。第一方重复提交不会增加次数、改变提醒对象或转移库存。第二方确认后，双方才可以在已完成列表中找到该笔交易。双方任一方重复确认均不会再次结算。
+
+### 第 5 周交易安全设计草案（供团队和 Hardian 评审）
+
+| 事项       | 拟议数据与操作                                                                                                                    | 验收场景                                                                                                               |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| 聊天中举报 | `reports` 记录举报 ID、交易 ID、举报人、被举报人、原因及提交时间。仅交易参与者可提交，服务端从会话和交易确定双方身份。            | A 从与 B 的交易聊天举报，记录关联该笔交易和 B。其他用户无法为这笔交易提交举报。                                        |
+| 聊天中屏蔽 | `blocks` 记录屏蔽者、被屏蔽者及创建时间，用户对唯一。从交易聊天屏蔽对方时验证参与身份；匹配及创建新请求时检查两个方向的屏蔽关系。 | A 屏蔽 B 后，双方的匹配列表都不再显示对方。即使持有旧的卡片链接，也无法在两人间新建请求。重复屏蔽只保留一条记录。      |
+| 爽约次数   | 建议按交易记录明确提交的爽约标记，保存交易、标记人、被标记者和时间，以（交易、被标记者）去重。个人页独立统计爽约和已完成交易。    | 已接受交易的参与者可标记对方爽约。重复标记只计一次。未点击 Received 不自动产生爽约，两人的收卡确认仍是完成交易的条件。 |
+
+第 6 周评分表也在本次评审范围内。建议 `trade_ratings` 保存交易、评分人、被评分人、分数和提交时间，以（交易、评分人）保证每人每笔最多一条。仅当共享状态为 COMPLETED 后，双方才可互评。
+
+评审时需确定屏蔽对已有交易聊天的影响，以及谁可以复核或撤销爽约标记。举报、屏蔽和爽约的接口及数据库迁移分别在周三、周四的实现任务中交付。
 
 区域选择与授权独立。附近匹配使用公开区域中心计算距离段，精确版本比较 cardId，任意版本比较 oracleId。响应不含个人坐标、私人收藏价格或邮箱。
 
@@ -123,15 +145,15 @@ PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临�
 
 标识为 UUID 字符串，时间为 ISO 字符串，计数和数量为整数，Page 的 nextCursor 为 string 或 null。未实现条目的下列形状是前端对接草案。未确认的归档、库存及导入冲突处置为 Pending Confirmation。
 
-| 视图                        | 字段与来源                                                                                                                                                                                                                                                                                                    |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session / Profile           | Session 包含 id、email、displayName（string）和 avatarUrl（可空）。Profile 规划另含 avatarUrl、areaId（可空）、locationOptIn（boolean）。公开用户仅 id、displayName、avatarUrl。                                                                                                                              |
-| CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                                                     |
-| Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。                        |
-| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。distanceBand 取 under 500 m、500 m – 2 km、2–5 km、5–10 km、10–25 km、over 25 km 之一，与 Figma 的 Within 档位一致                          |
-| Import                      | addedCount 为加入心愿单的总张数，rows 为新建（new）或累加（merged）的心愿单行及其行号、本次张数和导入后张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因与建议卡名，字段见“卡组导入”。     |
-| Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、itemUnavailable、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户。venue 为 {id,name,address} 或 null。canSelectVenue、canCancel 为当前用户的选点和取消权限。响应与完成时间可空。cardName 取自请求快照。 |
-| Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                                               |
+| 视图                        | 字段与来源                                                                                                                                                                                                                                                                                                                         |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Session / Profile           | Session 包含 id、email、displayName（string）和 avatarUrl（可空）。Profile 规划另含 avatarUrl、areaId（可空）、locationOptIn（boolean）。公开用户仅 id、displayName、avatarUrl。                                                                                                                                                   |
+| CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                                                                          |
+| Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。                                             |
+| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。distanceBand 取 under 500 m、500 m – 2 km、2–5 km、5–10 km、10–25 km、over 25 km 之一，与 Figma 的 Within 档位一致                                               |
+| Import                      | addedCount 为加入心愿单的总张数，rows 为新建（new）或累加（merged）的心愿单行及其行号、本次张数和导入后张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因与建议卡名，字段见“卡组导入”。                          |
+| Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、awaitingYourReceipt、itemUnavailable、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户。venue 为 {id,name,address} 或 null。canSelectVenue、canCancel 为当前用户的选点和取消权限。响应与完成时间可空。cardName 取自请求快照。 |
+| Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                                                                    |
 
 ## Integration Issues
 

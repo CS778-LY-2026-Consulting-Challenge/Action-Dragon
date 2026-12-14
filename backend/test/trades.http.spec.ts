@@ -537,7 +537,17 @@ describe('/api/trades/requests', () => {
           select: { id: true, quantity: true, tradeQuantity: true },
         });
       const originalStock = await requesterStock();
-      await patch(id, 'ACCEPTED', ownerId).expect(200);
+      const openTrades = async (actor: string) =>
+        (
+          await request(app.getHttpServer())
+            .get('/api/dashboard/summary')
+            .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }))
+            .expect(200)
+        ).body.data.openRequests as number;
+      const actors = [first, second];
+      const openBeforeReceipt = await Promise.all(actors.map(openTrades));
+      const accepted = (await patch(id, 'ACCEPTED', ownerId).expect(200)).body.data;
+      expect(accepted.awaitingYourReceipt).toBe(false);
       await patch(id, 'COMPLETED', otherRequesterId).expect(404);
       const confirmed = (await patch(id, 'COMPLETED', first).expect(200)).body.data;
       expect(confirmed).toMatchObject({
@@ -547,6 +557,7 @@ describe('/api/trades/requests', () => {
         completedAt: null,
       });
       expect((await patch(id, 'COMPLETED', first).expect(200)).body.data).toEqual(confirmed);
+      expect(await Promise.all(actors.map(openTrades))).toEqual(openBeforeReceipt);
       for (const actor of [first, second]) {
         const detail = await request(app.getHttpServer())
           .get('/api/trades/requests/' + id)
@@ -556,6 +567,7 @@ describe('/api/trades/requests', () => {
           id,
           status: 'ACCEPTED',
           viewerStatus: actor === first ? 'COMPLETED' : 'ACCEPTED',
+          awaitingYourReceipt: actor === second,
           canCancel: false,
           viewerCompletedAt: actor === first ? confirmed.viewerCompletedAt : null,
         };
@@ -580,8 +592,15 @@ describe('/api/trades/requests', () => {
       });
       const finished = (await patch(id, 'COMPLETED', second).expect(200)).body.data;
       await sendMessage().expect(409);
-      expect(finished).toMatchObject({ status: 'COMPLETED', completedAt: expect.any(String) });
+      expect(finished).toMatchObject({
+        status: 'COMPLETED',
+        awaitingYourReceipt: false,
+        completedAt: expect.any(String),
+      });
       expect((await patch(id, 'COMPLETED', second).expect(200)).body.data).toEqual(finished);
+      expect(await Promise.all(actors.map(openTrades))).toEqual(
+        openBeforeReceipt.map((n) => n - 1),
+      );
       expect((await patch(id, 'COMPLETED', first).expect(200)).body.data.viewerCompletedAt).toBe(
         confirmed.viewerCompletedAt,
       );

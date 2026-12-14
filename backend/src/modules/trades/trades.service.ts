@@ -78,6 +78,7 @@ function tradeView(
         item.language !== requestedLanguage),
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
+    awaitingYourReceipt: trade.status === 'ACCEPTED' && !confirmation && !beforeReceipt,
     canSelectVenue: beforeReceipt,
     canCancel: beforeReceipt || (trade.status === 'PENDING' && userId === trade.requester.id),
   };

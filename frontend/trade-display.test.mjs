@@ -20,6 +20,10 @@ test('trade badges show availability and the signed-in player’s receipt progre
       [{ status: 'PENDING', itemUnavailable: true }, 'Card unavailable'],
       [{ status: 'ACCEPTED', viewerStatus: 'ACCEPTED' }, 'Accepted'],
       [
+        { status: 'ACCEPTED', viewerStatus: 'ACCEPTED', awaitingYourReceipt: true },
+        'Other player confirmed · Confirm when you receive your card',
+      ],
+      [
         { status: 'ACCEPTED', viewerStatus: 'COMPLETED' },
         'Receipt confirmed · Waiting for the other player',
       ],

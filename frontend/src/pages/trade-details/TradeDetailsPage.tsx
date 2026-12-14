@@ -189,7 +189,7 @@ function Details({ id }: { id: string }) {
         )}
       </dl>
       {error && <p role="alert">{error}</p>}
-      {displayStatus === 'ACCEPTED' && participant && (
+      {trade.status === 'ACCEPTED' && trade.viewerStatus !== 'COMPLETED' && participant && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
           <button
             className="button button-primary"

@@ -11,6 +11,7 @@ export interface TradeRequest {
   owner: { displayName: string };
   status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED' | 'CANCELLED';
   viewerStatus: TradeRequest['status'];
+  awaitingYourReceipt: boolean;
   itemUnavailable?: boolean;
   createdAt: string;
 }

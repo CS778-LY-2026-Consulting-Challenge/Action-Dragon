@@ -8,12 +8,19 @@ const colors = {
   CANCELLED: 'bg-white/10 text-muted',
   UNAVAILABLE: 'bg-white/10 text-muted',
   WAITING_FOR_PARTNER: 'bg-sky-400/10 text-sky-200',
+  AWAITING_YOUR_RECEIPT: 'bg-amber-400/10 text-amber-200',
 };
 const date = new Intl.DateTimeFormat('en-NZ', { dateStyle: 'medium', timeStyle: 'short' });
 
-export function tradeDisplayStatus({ status, viewerStatus, itemUnavailable }: TradeRequest) {
+export function tradeDisplayStatus({
+  status,
+  viewerStatus,
+  itemUnavailable,
+  awaitingYourReceipt,
+}: TradeRequest) {
   if (status === 'PENDING' && itemUnavailable) return 'UNAVAILABLE';
   if (status === 'ACCEPTED' && viewerStatus === 'COMPLETED') return 'WAITING_FOR_PARTNER';
+  if (status === 'ACCEPTED' && awaitingYourReceipt) return 'AWAITING_YOUR_RECEIPT';
   return status;
 }
 
@@ -25,6 +32,7 @@ const labels = {
   CANCELLED: 'Cancelled',
   UNAVAILABLE: 'Card unavailable',
   WAITING_FOR_PARTNER: 'Receipt confirmed · Waiting for the other player',
+  AWAITING_YOUR_RECEIPT: 'Other player confirmed · Confirm when you receive your card',
 };
 
 export function TradeStatusBadge({ status }: { status: ReturnType<typeof tradeDisplayStatus> }) {
