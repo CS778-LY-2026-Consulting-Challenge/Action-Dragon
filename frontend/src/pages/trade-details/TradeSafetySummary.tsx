@@ -34,8 +34,14 @@ export function TradeSafetySummary({ items }: { items: TradeCard[] }) {
               </div>
               <p className="break-words">
                 {printing || 'Printing unavailable'}
-                {!line.printingConfirmed && (
-                  <span className="ml-2 text-sm text-amber-200">Printing unconfirmed</span>
+                {(line.printingChanged || !line.printingConfirmed) && (
+                  <span className="ml-2 text-sm text-amber-200">
+                    {line.printingChanged
+                      ? line.printingConfirmed
+                        ? 'Printing reconfirmed'
+                        : 'Printing confirmation withdrawn'
+                      : 'Printing unconfirmed'}
+                  </span>
                 )}
               </p>
               <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-4">

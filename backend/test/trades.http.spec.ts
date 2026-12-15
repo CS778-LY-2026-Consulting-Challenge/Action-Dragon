@@ -840,6 +840,13 @@ describe('/api/trades/requests', () => {
       expect(ids).not.toContain(archived.id);
       expect(all.find((match: { itemId: string }) => match.itemId === second.id)).toEqual({
         activeRequestId: null,
+        setCode: 'test',
+        setName: null,
+        collectorNumber: '1',
+        finish: 'UNKNOWN',
+        condition: 'UNKNOWN',
+        language: null,
+        printingConfirmed: false,
         itemId: expect.any(String),
         cardId,
         cardName: 'Trade test card',

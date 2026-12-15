@@ -4,7 +4,9 @@ export const setLabel = (printing: CardPrinting) =>
   printing.setName || printing.setCode.toUpperCase();
 
 /** "Double Masters 2022 · 2X2 · #117" */
-export function printingLabel(printing: CardPrinting) {
+export function printingLabel(
+  printing: Pick<CardPrinting, 'setName' | 'setCode' | 'collectorNumber'>,
+) {
   const name = printing.setName ? printing.setName + ' · ' : '';
   return `${name}${printing.setCode.toUpperCase()} · #${printing.collectorNumber}`;
 }

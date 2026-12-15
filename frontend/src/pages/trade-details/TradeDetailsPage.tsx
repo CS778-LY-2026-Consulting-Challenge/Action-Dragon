@@ -142,6 +142,10 @@ function Details({ id }: { id: string }) {
 
   const { trade } = result;
   const displayStatus = tradeDisplayStatus(trade);
+  const review = trade.printingReview;
+  const bothReviewed = review?.ownerReviewed && review.requesterReviewed;
+  const viewerReviewed =
+    user?.id === trade.owner.id ? review?.ownerReviewed : review?.requesterReviewed;
   const participant = user && (user.id === trade.owner.id || user.id === trade.requester.id);
   return renderPage(
     <article className="glass-panel space-y-6 p-5 sm:p-7">
@@ -194,6 +198,29 @@ function Details({ id }: { id: string }) {
           </Field>
         )}
       </dl>
+      {review && (
+        <section
+          aria-label="Printing review"
+          className="space-y-2 rounded-xl border border-amber-300/40 p-4"
+        >
+          <h3 className="font-semibold">Review the changed printing</h3>
+          <p>Both players must check the updated card details before the owner can accept.</p>
+          <p>
+            Owner: {review.ownerReviewed ? 'Reviewed' : 'Awaiting review'} · Requester:{' '}
+            {review.requesterReviewed ? 'Reviewed' : 'Awaiting review'}
+          </p>
+          {!viewerReviewed && !trade.itemUnavailable && participant && (
+            <button
+              type="button"
+              className="button button-primary"
+              disabled={busy}
+              onClick={() => save({ reviewRevision: review.revision })}
+            >
+              I reviewed the updated printing
+            </button>
+          )}
+        </section>
+      )}
       {error && <p role="alert">{error}</p>}
       {trade.status === 'ACCEPTED' && trade.viewerStatus !== 'COMPLETED' && participant && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
@@ -221,7 +248,7 @@ function Details({ id }: { id: string }) {
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
           {user.id === trade.owner.id && (
             <>
-              {displayStatus === 'PENDING' && (
+              {displayStatus === 'PENDING' && (!review || bothReviewed) && (
                 <button
                   className="button button-primary"
                   disabled={busy}

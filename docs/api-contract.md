@@ -91,6 +91,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 交易摘要的每行另含 `setName`、`setCode`、`collectorNumber`、`catalogLanguage`、`printingConfirmed`、`unitPriceUsd`（每张美元参考价，十进制字符串或 null）和 `priceObservedAt`（目录价格记录时间或 null）。创建请求时按该印次和工艺保存 Scryfall 价格。未确认印次、未知工艺、语言不匹配或对应报价缺失时返回 null。迁移前的待处理请求在升级时保存首次摘要，旧的已接受或已结束交易不补写历史价格。
 
+待接受时卡主撤回印次确认，相关明细会标记 printingChanged，显示当前印次确认状态，撤回期间不显示旧报价。详情的 printingReview 返回 revision 和双方的复核状态；双方分别 PATCH 同一请求，发送 `{reviewRevision: revision}` 确认当前摘要。双方复核完成后卡主才能接受，过期版本和提前接受均返回 409。再次撤回或恢复印次确认后，双方需要复核新版摘要。附近匹配列表返回系列名、系列代码、收藏编号、工艺、品相、语言和印次确认状态；组牌中的批次不计入匹配列表或数量，也不能新建请求或接受待处理请求。
+
 PATCH /trades/requests/:id 的请求体只允许 status 和 venueId 二选一，缺少两者或同时提交返回 400。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
 
 GET /venues 分页返回启用的公共地点，支持 areaId 和 UUID 游标。聊天不是选点的前置条件。任一方可在已接受且无人确认收卡时单独提交 {venueId}。地点对双方可见，停用或不存在的地点返回 404。地点更新不影响交易状态与库存。

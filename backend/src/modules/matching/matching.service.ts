@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, UnauthorizedException } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type Condition, type Finish } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { MatchCountQuery, MatchQuery } from './matching.controller';
@@ -8,6 +8,13 @@ interface Match {
   itemId: string;
   cardId: string;
   cardName: string;
+  setCode: string;
+  setName: string | null;
+  collectorNumber: string;
+  finish: Finish;
+  condition: Condition;
+  language: string | null;
+  printingConfirmed: boolean;
   owner: { id: string; displayName: string; avatarUrl: string | null };
   areaName: string;
   distanceBand: string;
@@ -24,6 +31,8 @@ interface Match {
  */
 const nearbyLots = (userId: string) => Prisma.sql`
   SELECT i.id AS "itemId", k.id AS "cardId", k.oracle_id AS "oracleId", k.name AS "cardName",
+    k.set_code AS "setCode", k.set_name AS "setName", k.collector_number AS "collectorNumber", i.finish, i.condition,
+    coalesce(i.language,k.lang) AS language, i.printing_confirmed AS "printingConfirmed",
     json_build_object('id', u.id, 'displayName', u.display_name, 'avatarUrl', u.avatar_url) AS owner,
     a.name AS "areaName",
     6371 * acos(least(1, greatest(-1,
@@ -37,7 +46,7 @@ const nearbyLots = (userId: string) => Prisma.sql`
   JOIN users u ON u.id<>me.id AND u.location_opt_in
   JOIN areas a ON a.id=u.area_id
   JOIN collections c ON c.user_id=u.id AND c.archived_at IS NULL
-  JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL AND i.trade_quantity>0
+  JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL AND NOT i.in_deck AND i.trade_quantity>0
   JOIN card_catalog k ON k.id=i.card_id
   WHERE me.id=${userId}::uuid AND me.location_opt_in
 `;
@@ -55,7 +64,7 @@ export class MatchingService {
     await this.assertCanMatch(userId);
     const rows = await this.db.$queryRaw<Match[]>`
       WITH candidates AS (${nearbyLots(userId)})
-      SELECT "itemId", "cardId", "cardName", owner, "areaName", "tradeQuantity",
+      SELECT "itemId", "cardId", "cardName", "setCode", "setName", "collectorNumber", finish, condition, language, "printingConfirmed", owner, "areaName", "tradeQuantity",
         (SELECT t.id FROM trade_lines l JOIN trade_requests t ON t.id=l.trade_id
          WHERE t.requester_id=${userId}::uuid AND l.item_id=candidates."itemId"
            AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",

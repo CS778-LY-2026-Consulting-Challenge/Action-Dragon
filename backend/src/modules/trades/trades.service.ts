@@ -23,6 +23,7 @@ const inventorySelect = {
   condition: true,
   language: true,
   archivedAt: true,
+  inDeck: true,
   tradeQuantity: true,
   collection: { select: { userId: true, archivedAt: true } },
   tradeLines: { where: { trade: { status: 'ACCEPTED' } }, select: { quantity: true } },
@@ -47,12 +48,38 @@ const tradeSelect = {
   completedAt: true,
   requesterCompletedAt: true,
   ownerCompletedAt: true,
+  requesterReviewedRevision: true,
+  ownerReviewedRevision: true,
 } satisfies Prisma.TradeRequestSelect;
 
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
+// Request lines are fixed after creation. Every subsequent printing change
+// increments one line, so this sum identifies the exact revision shown.
+function printingReview(
+  lines: { printingRevision: number }[],
+  ownerRevision: number,
+  requesterRevision: number,
+) {
+  const revision = lines.reduce((total, line) => total + line.printingRevision, 0);
+  return revision
+    ? {
+        revision,
+        ownerReviewed: ownerRevision === revision,
+        requesterReviewed: requesterRevision === revision,
+      }
+    : null;
+}
+
 function tradeView(
-  { lines, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
+  {
+    lines,
+    requesterCompletedAt,
+    ownerCompletedAt,
+    requesterReviewedRevision,
+    ownerReviewedRevision,
+    ...trade
+  }: TradeRow,
   userId: string,
 ) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
@@ -60,6 +87,10 @@ function tradeView(
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
+    printingReview:
+      trade.status === 'PENDING'
+        ? printingReview(lines, ownerReviewedRevision, requesterReviewedRevision)
+        : null,
     items: lines.map((line) => ({
       itemId: line.itemId,
       cardId: line.cardId,
@@ -72,14 +103,17 @@ function tradeView(
       setName: line.setName,
       collectorNumber: line.collectorNumber,
       catalogLanguage: line.catalogLanguage,
-      printingConfirmed: line.printingConfirmed,
-      unitPriceUsd: line.unitPriceUsd?.toFixed(2) ?? null,
-      priceObservedAt: line.priceObservedAt,
+      printingConfirmed: line.revisedPrintingConfirmed ?? line.printingConfirmed,
+      printingChanged: line.printingRevision > 0,
+      unitPriceUsd:
+        line.revisedPrintingConfirmed === false ? null : (line.unitPriceUsd?.toFixed(2) ?? null),
+      priceObservedAt: line.revisedPrintingConfirmed === false ? null : line.priceObservedAt,
     })),
     itemUnavailable:
       trade.status === 'PENDING' &&
       lines.some(
         ({ item, ...line }) =>
+          item.inDeck ||
           item.archivedAt !== null ||
           item.collection.archivedAt !== null ||
           item.collection.userId !== trade.owner.id ||
@@ -175,7 +209,7 @@ export class TradesService {
     const locked = await tx.$queryRaw<{ id: string }[]>`
       SELECT i.id FROM items i JOIN collections c ON c.id = i.collection_id
       WHERE i.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
-        AND i.archived_at IS NULL AND c.archived_at IS NULL
+        AND NOT i.in_deck AND i.archived_at IS NULL AND c.archived_at IS NULL
       ORDER BY i.id FOR NO KEY UPDATE OF i FOR SHARE OF c
     `;
     if (locked.length !== ids.length) {
@@ -213,10 +247,14 @@ export class TradesService {
     return { ownerId: owner, snapshots };
   }
 
-  async update(userId: string, tradeId: string, { status, venueId }: UpdateTradeRequestDto) {
+  async update(
+    userId: string,
+    tradeId: string,
+    { status, venueId, reviewRevision }: UpdateTradeRequestDto,
+  ) {
     requireAccountId(userId);
-    if ((status === undefined) === (venueId === undefined))
-      throw new BadRequestException('Send either status or venueId');
+    if ([status, venueId, reviewRevision].filter((value) => value !== undefined).length !== 1)
+      throw new BadRequestException('Send one of status, venueId or reviewRevision');
     return this.db.$transaction(
       async (tx) => {
         const { id } = await this.databaseUser(tx, userId);
@@ -227,11 +265,14 @@ export class TradesService {
             ownerId: string;
             itemId: string;
             status: TradeStatus;
+            ownerRevision: number;
+            requesterRevision: number;
             ownerCompletedAt: Date | null;
             requesterCompletedAt: Date | null;
           }[]
         >`
           SELECT requester_id AS "requesterId", owner_id AS "ownerId", item_id AS "itemId",
+                 owner_reviewed_revision AS "ownerRevision", requester_reviewed_revision AS "requesterRevision",
                  status, owner_completed_at AS "ownerCompletedAt", requester_completed_at AS "requesterCompletedAt"
           FROM trade_requests WHERE id = ${tradeId}::uuid AND ${id}::uuid IN (requester_id, owner_id)
           FOR NO KEY UPDATE
@@ -239,7 +280,21 @@ export class TradesService {
         if (!trade) throw new NotFoundException('Trade request not found');
         const now = new Date();
         let data: Prisma.TradeRequestUpdateInput | undefined;
-        if (venueId !== undefined) {
+        if (reviewRevision !== undefined) {
+          if (trade.status !== 'PENDING')
+            throw new ConflictException('Only pending requests can be reviewed');
+          const lines = await tx.tradeLine.findMany({
+            where: { tradeId },
+            select: { printingRevision: true },
+          });
+          const review = printingReview(lines, trade.ownerRevision, trade.requesterRevision);
+          if (review?.revision !== reviewRevision)
+            throw new ConflictException('The printing has changed. Review the latest summary.');
+          data =
+            id === trade.ownerId
+              ? { ownerReviewedRevision: reviewRevision }
+              : { requesterReviewedRevision: reviewRevision };
+        } else if (venueId !== undefined) {
           if (trade.status !== 'ACCEPTED' || trade.ownerCompletedAt || trade.requesterCompletedAt)
             throw new ConflictException(
               'Choose a venue after acceptance and before confirming receipt',
@@ -276,6 +331,20 @@ export class TradesService {
           if (status === 'ACCEPTED') {
             const lines = await tx.tradeLine.findMany({ where: { tradeId } });
             await this.availableItems(tx, lines, trade.requesterId, id);
+            // Re-read after locking every source lot, including edits that committed while waiting.
+            const currentLines = await tx.tradeLine.findMany({
+              where: { tradeId },
+              select: { printingRevision: true },
+            });
+            const review = printingReview(
+              currentLines,
+              trade.ownerRevision,
+              trade.requesterRevision,
+            );
+            if (review && !(review.ownerReviewed && review.requesterReviewed))
+              throw new ConflictException(
+                'Both players must review the updated printing before acceptance',
+              );
             await assertRequestedCard(tx, tradeId);
           }
           data = { status, respondedAt: status === 'CANCELLED' ? null : now };

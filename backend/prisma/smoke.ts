@@ -93,6 +93,8 @@ const tables = {
     'requested_finish',
     'requested_condition',
     'requested_language',
+    'owner_reviewed_revision',
+    'requester_reviewed_revision',
   ],
   trade_lines: [
     'trade_id',
@@ -111,6 +113,8 @@ const tables = {
     'printing_confirmed',
     'unit_price_usd',
     'price_observed_at',
+    'printing_revision',
+    'revised_printing_confirmed',
   ],
   messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at'],
 } as const;

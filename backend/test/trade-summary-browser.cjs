@@ -34,6 +34,51 @@ module.exports = async function verifyTradeSummary({ db, web, requester, owner }
     assert.equal(response.status(), 201);
     items.push({ itemId: (await response.json()).data.id, quantity: spec.quantity });
   }
+  const area = await db.area.findFirstOrThrow();
+  for (const actor of [owner, requester]) {
+    const enabled = await actor.ctx.request.patch(web + '/api/users/me/location', {
+      data: { areaId: area.id, locationOptIn: true },
+    });
+    assert.equal(enabled.status(), 200);
+  }
+  const wish = await requester.ctx.request.post(web + '/api/wishlist', { data: { oracleId } });
+  assert.equal(wish.status(), 201);
+  const wishId = (await wish.json()).data.id;
+  const lotPath = web + '/api/items/' + items[1].itemId;
+  const setDeck = async (inDeck) =>
+    assert.equal((await owner.ctx.request.patch(lotPath, { data: { inDeck } })).status(), 200);
+  await setDeck(true);
+  const matches = async () =>
+    (
+      await (
+        await requester.ctx.request.get(web + '/api/trades/matches?wishlistItemId=' + wishId)
+      ).json()
+    ).data.items;
+  assert(!(await matches()).some((row) => row.itemId === items[1].itemId));
+  const counts = async () =>
+    (await (await requester.ctx.request.get(web + '/api/trades/matches/counts')).json()).data
+      .counts[wishId];
+  assert.equal(await counts(), 2);
+  assert.equal(
+    (await requester.ctx.request.post(web + '/api/trades/requests', { data: { items } })).status(),
+    404,
+  );
+  await setDeck(false);
+  assert.equal(await counts(), 3);
+  const nearby = await requester.ctx.newPage();
+  try {
+    await nearby.goto(web + '/nearby?wishlistItemId=' + wishId);
+    for (const version of [
+      /TUA.*#021.*Non-foil.*Near Mint/,
+      /TUB.*#087.*Foil.*Lightly Played/,
+      /TUA.*#021.*Foil.*Moderately Played/,
+    ]) {
+      await nearby.getByRole('checkbox', { name: version }).waitFor();
+      assert(await nearby.getByText(version).isVisible());
+    }
+  } finally {
+    await nearby.close();
+  }
   const created = await requester.ctx.request.post(web + '/api/trades/requests', {
     data: { items },
   });
@@ -78,6 +123,12 @@ module.exports = async function verifyTradeSummary({ db, web, requester, owner }
       await page.close();
     }
   }
+  const api = web + '/api/trades/requests/' + trade.id;
+  const accept = () => owner.ctx.request.patch(api, { data: { status: 'ACCEPTED' } });
+  await setDeck(true);
+  assert.equal((await accept()).status(), 409);
+  assert.equal((await (await requester.ctx.request.get(api)).json()).data.itemUnavailable, true);
+  await setDeck(false);
   const initial = await read(requester);
   await db.cardCatalog.update({
     where: { id: first.id },
@@ -86,6 +137,61 @@ module.exports = async function verifyTradeSummary({ db, web, requester, owner }
   await db.cardCatalog.update({ where: { id: second.id }, data: { priceUsdFoil: '7.77' } });
   assert.equal(await read(owner), initial);
   assert.equal(await read(requester), initial);
+  const ownerPage = await owner.ctx.newPage(),
+    requesterPage = await requester.ctx.newPage();
+  const setPrinting = async (confirmed) =>
+    assert.equal(
+      (
+        await owner.ctx.request.patch(web + '/api/items/' + items[0].itemId, {
+          data: { printingConfirmed: confirmed },
+        })
+      ).status(),
+      200,
+    );
+  const inspect = async (actor) => (await (await actor.ctx.request.get(api)).json()).data;
+  const reviewButton = (page) =>
+    page.getByRole('button', { name: 'I reviewed the updated printing' });
+  try {
+    await setPrinting(false);
+    const revised = await inspect(owner);
+    assert.equal(revised.items[0].unitPriceUsd, null);
+    assert.equal(revised.items[0].printingConfirmed, false);
+    assert.equal((await accept()).status(), 409);
+    for (const page of [ownerPage, requesterPage]) {
+      await page.goto(path);
+      await page.getByText('Printing confirmation withdrawn').waitFor();
+      assert.equal(await page.getByRole('button', { name: 'Accept', exact: true }).count(), 0);
+    }
+    await requesterPage.getByRole('button', { name: 'I reviewed the updated printing' }).click();
+    await requesterPage.getByText(/Requester: Reviewed/).waitFor();
+    assert.equal((await accept()).status(), 409);
+    await setPrinting(true);
+    await setPrinting(false);
+    assert.equal(
+      (
+        await requester.ctx.request.patch(api, {
+          data: { reviewRevision: revised.printingReview.revision },
+        })
+      ).status(),
+      409,
+    );
+    const latest = await inspect(owner);
+    assert(!latest.printingReview.ownerReviewed && !latest.printingReview.requesterReviewed);
+    await Promise.all([ownerPage.reload(), requesterPage.reload()]);
+    await reviewButton(ownerPage).click();
+    await ownerPage.getByText(/Owner: Reviewed/).waitFor();
+    assert.equal((await accept()).status(), 409);
+    await reviewButton(requesterPage).click();
+    const ownerAccept = ownerPage.getByRole('button', { name: 'Accept', exact: true });
+    await ownerAccept.click();
+    await ownerPage.getByText('Accepted', { exact: true }).waitFor();
+    assert.equal((await inspect(requester)).status, 'ACCEPTED');
+  } finally {
+    await Promise.all([ownerPage.close(), requesterPage.close()]);
+  }
+  console.log(
+    'PASS Nearby distinguishes same-name lots, excludes in-deck stock and blocks stale requests. Both accounts reviewed the same revision before acceptance.',
+  );
   console.log(
     'PASS Trust and Safety: two signed-in players, same-name printings, normal/foil USD quotes, missing foil price, and identical pending summaries after a catalog refresh.',
   );

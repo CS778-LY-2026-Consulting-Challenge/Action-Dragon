@@ -19,6 +19,7 @@ export interface TradeCard extends RequestedLot {
   collectorNumber: string | null;
   catalogLanguage: string | null;
   printingConfirmed: boolean;
+  printingChanged: boolean;
   unitPriceUsd: string | null;
   priceObservedAt: string | null;
   language: string | null;
@@ -46,6 +47,7 @@ export interface TradeRequest {
   viewerStatus: TradeRequest['status'];
   awaitingYourReceipt: boolean;
   itemUnavailable?: boolean;
+  printingReview?: { revision: number; ownerReviewed: boolean; requesterReviewed: boolean } | null;
   createdAt: string;
 }
 
@@ -76,7 +78,7 @@ export function listTradeRequests(
 
 export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED' | 'COMPLETED';
 
-export type TradeUpdate = { status: Decision } | { venueId: string };
+export type TradeUpdate = { status: Decision } | { venueId: string } | { reviewRevision: number };
 
 export function updateTrade(id: string, change: TradeUpdate) {
   return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), {
@@ -118,6 +120,13 @@ export interface Match {
   itemId: string;
   cardId: string;
   cardName?: string;
+  setCode: string;
+  setName: string | null;
+  collectorNumber: string;
+  finish: Finish;
+  condition: Condition;
+  language: string | null;
+  printingConfirmed: boolean;
   owner: TradeDetails['owner'];
   areaName: string;
   distanceBand: string;

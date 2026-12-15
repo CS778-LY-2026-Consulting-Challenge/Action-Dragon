@@ -3,6 +3,8 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
 import { listMatches, requestTrade, type RequestedLot, type Match } from '../../api/trades';
 import { useAuth } from '../../auth/AuthContext';
+import { printingLabel } from '../card-details/printings';
+import { CONDITIONS, finishLabel } from '../collection/ItemFields';
 import { RequestTradeButton } from '../../components/RequestTradeButton';
 import type { Page } from '../../types/api';
 
@@ -104,6 +106,14 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
       )}
       {matches?.map((m) => {
         const line = selected.find((line) => line.itemId === m.itemId);
+        const description = [
+          printingLabel(m),
+          finishLabel(m.finish),
+          CONDITIONS.find((c) => c.value === m.condition)?.label,
+          m.language?.toUpperCase(),
+        ]
+          .filter(Boolean)
+          .join(' · ');
         const active = m.activeRequestId ?? sent[m.itemId];
         return (
           <article
@@ -112,6 +122,10 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
           >
             <div>
               <h2 className="break-all">{m.cardName ?? 'Card ' + m.cardId}</h2>
+              <p className="text-sm">{description}</p>
+              {!m.printingConfirmed && (
+                <p className="text-sm text-amber-200">Printing unconfirmed</p>
+              )}
               <p>
                 {m.owner.displayName} · {m.areaName} · {m.distanceBand} · {m.tradeQuantity}{' '}
                 available
@@ -122,6 +136,7 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
                 <label className="flex items-center gap-2">
                   <input
                     type="checkbox"
+                    aria-label={`Add ${m.cardName ?? 'card'} to trade · ${description}`}
                     checked={!!line}
                     disabled={sending || (!!owner && m.owner.id !== owner.id)}
                     onChange={(event) => {

@@ -214,6 +214,8 @@ model TradeRequest {
   completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
   requesterCompletedAt DateTime?   @map("requester_completed_at") @db.Timestamptz(3)
   ownerCompletedAt     DateTime?   @map("owner_completed_at") @db.Timestamptz(3)
+  ownerReviewedRevision Int @default(0) @map("owner_reviewed_revision")
+  requesterReviewedRevision Int @default(0) @map("requester_reviewed_revision")
   requester            User        @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   owner                User        @relation("Owner", fields: [ownerId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   item                 Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -245,6 +247,8 @@ model TradeLine {
   printingConfirmed Boolean  @default(false) @map("printing_confirmed")
   unitPriceUsd     Decimal?  @map("unit_price_usd") @db.Decimal(10, 2)
   priceObservedAt  DateTime? @map("price_observed_at") @db.Timestamptz(3)
+  printingRevision Int @default(0) @map("printing_revision")
+  revisedPrintingConfirmed Boolean? @map("revised_printing_confirmed")
   trade     TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   item      Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
