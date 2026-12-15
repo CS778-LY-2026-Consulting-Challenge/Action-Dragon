@@ -11,7 +11,8 @@ test('Collection and Trades clients preserve the paged envelope and direction cu
   });
   try {
     const { getItems } = await server.ssrLoadModule('/src/api/client.ts');
-    const { listTradeRequests } = await server.ssrLoadModule('/src/api/trades.ts');
+    const { listTradeRequests, requestTrade, tradeCardNames } =
+      await server.ssrLoadModule('/src/api/trades.ts');
     const signal = new AbortController().signal;
     const inventory = {
       items: [{ id: 'item-1', printingConfirmed: true, inDeck: false }],
@@ -38,6 +39,25 @@ test('Collection and Trades clients preserve the paged envelope and direction cu
       assert.equal(options.credentials, 'include');
       assert.equal(options.signal, signal);
     }
+    const lines = [
+      { itemId: 'a', quantity: 2 },
+      { itemId: 'b', quantity: 1 },
+    ];
+    await requestTrade(lines);
+    const submit = fetch.mock.calls.at(-1).arguments;
+    assert.equal(submit[0], '/api/trades/requests');
+    assert.equal(submit[1].method, 'POST');
+    assert.deepEqual(JSON.parse(submit[1].body), { items: lines });
+    assert.equal(
+      tradeCardNames({
+        cardName: 'Island',
+        items: [
+          { ...lines[0], cardName: 'Island' },
+          { ...lines[1], cardName: 'Forest' },
+        ],
+      }),
+      'Island ×2, Forest ×1',
+    );
   } finally {
     await server.close();
   }

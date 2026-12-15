@@ -30,8 +30,8 @@ const nearbyLots = (userId: string) => Prisma.sql`
       sin(radians(b.latitude))*sin(radians(a.latitude)) +
       cos(radians(b.latitude))*cos(radians(a.latitude))*cos(radians(a.longitude-b.longitude))
     ))) AS km,
-    i.trade_quantity - (SELECT count(*)::int FROM trade_requests t
-      WHERE t.item_id=i.id AND t.status='ACCEPTED') AS "tradeQuantity"
+    i.trade_quantity - (SELECT coalesce(sum(l.quantity), 0)::int FROM trade_lines l JOIN trade_requests t ON t.id=l.trade_id
+      WHERE l.item_id=i.id AND t.status='ACCEPTED') AS "tradeQuantity"
   FROM users me
   JOIN areas b ON b.id=me.area_id
   JOIN users u ON u.id<>me.id AND u.location_opt_in
@@ -56,8 +56,8 @@ export class MatchingService {
     const rows = await this.db.$queryRaw<Match[]>`
       WITH candidates AS (${nearbyLots(userId)})
       SELECT "itemId", "cardId", "cardName", owner, "areaName", "tradeQuantity",
-        (SELECT t.id FROM trade_requests t
-         WHERE t.requester_id=${userId}::uuid AND t.item_id=candidates."itemId"
+        (SELECT t.id FROM trade_lines l JOIN trade_requests t ON t.id=l.trade_id
+         WHERE t.requester_id=${userId}::uuid AND l.item_id=candidates."itemId"
            AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
         CASE WHEN km<0.5 THEN 'under 500 m' WHEN km<=2 THEN '500 m – 2 km'
           WHEN km<=5 THEN '2–5 km' WHEN km<=10 THEN '5–10 km'

@@ -1,3 +1,4 @@
+import { tradeCardNames } from '../../api/trades';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
@@ -145,9 +146,7 @@ function Details({ id }: { id: string }) {
   return renderPage(
     <article className="glass-panel space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="min-w-0 break-words text-xl font-semibold">
-          {trade.cardName} <span className="text-base text-muted">×{trade.quantity}</span>
-        </h2>
+        <h2 className="min-w-0 break-words text-xl font-semibold">{tradeCardNames(trade)}</h2>
         <div role="status">
           <div role="status">
             <TradeStatusBadge status={displayStatus} />

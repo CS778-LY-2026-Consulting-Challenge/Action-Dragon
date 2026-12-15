@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
-import { listMatches, type Match } from '../../api/trades';
+import { listMatches, requestTrade, type RequestedLot, type Match } from '../../api/trades';
 import { useAuth } from '../../auth/AuthContext';
 import { RequestTradeButton } from '../../components/RequestTradeButton';
 import type { Page } from '../../types/api';
@@ -32,6 +32,32 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
+  const [selected, setSelected] = useState<RequestedLot[]>([]);
+  const [sent, setSent] = useState<Record<string, string>>({});
+  const [sending, setSending] = useState(false);
+  const [requestError, setRequestError] = useState('');
+
+  async function send(lines: RequestedLot[]) {
+    setSending(true);
+    setRequestError('');
+    try {
+      const trade = await requestTrade(lines);
+      setSent((previous) => ({
+        ...previous,
+        ...Object.fromEntries(lines.map((line) => [line.itemId, trade.id])),
+      }));
+      setSelected([]);
+    } catch (error) {
+      setRequestError(
+        error instanceof ApiError
+          ? error.message
+          : 'Could not confirm whether the request was sent.',
+      );
+    } finally {
+      setSending(false);
+    }
+  }
+
   useEffect(() => {
     const controller = new AbortController();
     listMatches(query.cursor, controller.signal, wishlistItemId).then(
@@ -56,6 +82,8 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
   }, [query, wishlistItemId]);
 
   const matches = page?.items.filter((m) => m.owner.id !== userId && m.tradeQuantity > 0);
+  const owner = matches?.find((match) => match.itemId === selected[0]?.itemId)?.owner;
+  const copies = selected.reduce((sum, line) => sum + line.quantity, 0);
   // Every match for one wishlist item is the same card, so any row names it.
   const cardName = matches?.find((m) => m.cardName)?.cardName;
   return (
@@ -74,20 +102,103 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
           </Link>
         </p>
       )}
-      {matches?.map((m) => (
-        <article
-          key={m.itemId}
-          className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
+      {matches?.map((m) => {
+        const line = selected.find((line) => line.itemId === m.itemId);
+        const active = m.activeRequestId ?? sent[m.itemId];
+        return (
+          <article
+            key={m.itemId}
+            className="flex flex-wrap items-center justify-between gap-4 rounded-xl border p-4"
+          >
+            <div>
+              <h2 className="break-all">{m.cardName ?? 'Card ' + m.cardId}</h2>
+              <p>
+                {m.owner.displayName} · {m.areaName} · {m.distanceBand} · {m.tradeQuantity}{' '}
+                available
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-4">
+              {!active && (
+                <label className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={!!line}
+                    disabled={sending || (!!owner && m.owner.id !== owner.id)}
+                    onChange={(event) => {
+                      setRequestError('');
+                      setSelected(
+                        event.target.checked
+                          ? [...selected, { itemId: m.itemId, quantity: 1 }]
+                          : selected.filter((row) => row.itemId !== m.itemId),
+                      );
+                    }}
+                  />
+                  Add {m.cardName ?? 'card'} to trade
+                </label>
+              )}
+              {line && (
+                <label className="flex items-center gap-2">
+                  Copies
+                  <input
+                    type="number"
+                    form="multi-card-request"
+                    required
+                    min={1}
+                    max={m.tradeQuantity}
+                    step={1}
+                    value={line.quantity || ''}
+                    disabled={sending}
+                    className="w-20 rounded border p-1"
+                    aria-label={'Copies of ' + (m.cardName ?? 'card')}
+                    onChange={(event) => {
+                      const quantity = event.target.valueAsNumber;
+                      setSelected(
+                        selected.map((row) =>
+                          row.itemId === m.itemId
+                            ? { ...row, quantity: Number.isFinite(quantity) ? quantity : 0 }
+                            : row,
+                        ),
+                      );
+                    }}
+                  />
+                </label>
+              )}
+              {(active || !owner) && (
+                <RequestTradeButton
+                  activeRequestId={active}
+                  busy={sending}
+                  onRequest={() => send([{ itemId: m.itemId, quantity: 1 }])}
+                />
+              )}
+            </div>
+          </article>
+        );
+      })}
+      {owner && (
+        <form
+          id="multi-card-request"
+          className="glass-panel flex flex-wrap items-center justify-between gap-4 p-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send(selected);
+          }}
         >
-          <div>
-            <h2 className="break-all">{m.cardName ?? 'Card ' + m.cardId}</h2>
-            <p>
-              {m.owner.displayName} · {m.areaName} · {m.distanceBand} · {m.tradeQuantity} available
-            </p>
-          </div>
-          <RequestTradeButton itemId={m.itemId} activeRequestId={m.activeRequestId} />
-        </article>
-      ))}
+          <span>
+            {copies} {copies === 1 ? 'card' : 'cards'} from {owner.displayName}
+          </span>
+          <button type="submit" className="button button-primary" disabled={sending}>
+            {sending ? 'Sending…' : 'Request selected cards'}
+          </button>
+        </form>
+      )}
+      {requestError && (
+        <p role="alert">
+          {requestError}{' '}
+          <Link className="underline" to="/trades?direction=outgoing">
+            Check outgoing requests
+          </Link>
+        </p>
+      )}
       {loading && <p role="status">Loading matches…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !matches?.length && !page?.nextCursor && (

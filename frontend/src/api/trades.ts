@@ -3,7 +3,32 @@ import type { Page } from '../types/api';
 
 export type Direction = 'incoming' | 'outgoing';
 
+export interface RequestedLot {
+  itemId: string;
+  quantity: number;
+}
+
+export interface TradeCard extends RequestedLot {
+  cardName: string;
+  cardId: string;
+  finish: string;
+  condition: string;
+  language: string | null;
+}
+
+export function tradeCardNames(trade: {
+  cardName: string;
+  quantity?: number;
+  items?: TradeCard[];
+}) {
+  return (
+    trade.items?.map((line) => line.cardName + ' ×' + line.quantity).join(', ') ??
+    trade.cardName + (trade.quantity ? ' ×' + trade.quantity : '')
+  );
+}
+
 export interface TradeRequest {
+  items?: TradeCard[];
   id: string;
   cardName: string;
   quantity: number;
@@ -73,11 +98,11 @@ export async function listPublicVenues(signal: AbortSignal) {
   return venues.sort((a, b) => a.name.localeCompare(b.name) || a.address.localeCompare(b.address));
 }
 
-export function requestTrade(itemId: string) {
+export function requestTrade(items: RequestedLot[] | string) {
   return request<TradeDetails>('/trades/requests', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ itemId }),
+    body: JSON.stringify(typeof items === 'string' ? { itemId: items } : { items }),
   });
 }
 

@@ -208,11 +208,11 @@ export class ItemsService {
       return await this.db.$transaction(async (tx) => {
         const current = await this.lockOwnedItem(tx, userId, id);
 
-        // Each accepted trade promises one copy of this exact row.
-        // 每个已接受的交易，都承诺了这一行里的一张卡。
-        const committed = await tx.tradeRequest.count({
-          where: { itemId: id, status: 'ACCEPTED' },
+        const reserved = await tx.tradeLine.aggregate({
+          where: { itemId: id, trade: { status: 'ACCEPTED' } },
+          _sum: { quantity: true },
         });
+        const committed = reserved._sum.quantity ?? 0;
 
         // Someone was promised THIS card. It must not quietly become another one.
         // 对方答应换的是「这一张」，不能悄悄变成另一张。
@@ -300,9 +300,11 @@ export class ItemsService {
     await this.db.$transaction(async (tx) => {
       await this.lockOwnedItem(tx, userId, id);
 
-      const committed = await tx.tradeRequest.count({
-        where: { itemId: id, status: 'ACCEPTED' },
+      const reserved = await tx.tradeLine.aggregate({
+        where: { itemId: id, trade: { status: 'ACCEPTED' } },
+        _sum: { quantity: true },
       });
+      const committed = reserved._sum.quantity ?? 0;
       if (committed > 0) {
         throw new ConflictException(
           'This card is promised in an accepted trade. Finish or cancel the trade first',

@@ -1,3 +1,4 @@
+import { tradeCardNames } from '../../api/trades';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
@@ -169,9 +170,7 @@ function Rows({
       {items.map((trade) => (
         <li key={trade.id} className="glass-panel space-y-3 p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="min-w-0 break-words text-lg font-semibold">
-              {trade.cardName} <span className="text-sm text-muted">×{trade.quantity}</span>
-            </h2>
+            <h2 className="min-w-0 break-words text-lg font-semibold">{tradeCardNames(trade)}</h2>
             <TradeStatusBadge status={tradeDisplayStatus(trade)} />
           </div>
           <div className="flex flex-wrap justify-between gap-2 text-sm">

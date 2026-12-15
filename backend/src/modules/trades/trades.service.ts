@@ -9,35 +9,37 @@ import {
 import { Prisma, TradeStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
-import { assertRequestedCard, transferTradeCopy } from './transfer-trade-copy';
+import { assertRequestedCard, transferTradeItems } from './transfer-trade-copy';
 
+import type { CreateTradeRequestDto, RequestedLotDto } from './dto/create-trade-request.dto';
 import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const publicUser = { id: true, displayName: true, avatarUrl: true } as const;
+const inventorySelect = {
+  id: true,
+  cardId: true,
+  finish: true,
+  condition: true,
+  language: true,
+  archivedAt: true,
+  tradeQuantity: true,
+  collection: { select: { userId: true, archivedAt: true } },
+  tradeLines: { where: { trade: { status: 'ACCEPTED' } }, select: { quantity: true } },
+} satisfies Prisma.ItemSelect;
+
+function remaining(item: Prisma.ItemGetPayload<{ select: typeof inventorySelect }>) {
+  return item.tradeQuantity - item.tradeLines.reduce((sum, line) => sum + line.quantity, 0);
+}
+
 const tradeSelect = {
   id: true,
   requester: { select: publicUser },
   owner: { select: publicUser },
   itemId: true,
-  requestedCardId: true,
-  requestedFinish: true,
-  requestedCondition: true,
-  requestedLanguage: true,
-  item: {
-    select: {
-      cardId: true,
-      finish: true,
-      condition: true,
-      language: true,
-      archivedAt: true,
-      tradeQuantity: true,
-      collection: { select: { archivedAt: true } },
-      _count: { select: { trades: { where: { status: 'ACCEPTED' } } } },
-    },
-  },
   cardName: true,
   quantity: true,
+  lines: { orderBy: { position: 'asc' }, include: { item: { select: inventorySelect } } },
   status: true,
   venue: { select: { id: true, name: true, address: true } },
   createdAt: true,
@@ -50,16 +52,7 @@ const tradeSelect = {
 type TradeRow = Prisma.TradeRequestGetPayload<{ select: typeof tradeSelect }>;
 
 function tradeView(
-  {
-    item,
-    requestedCardId,
-    requestedFinish,
-    requestedCondition,
-    requestedLanguage,
-    requesterCompletedAt,
-    ownerCompletedAt,
-    ...trade
-  }: TradeRow,
+  { lines, requesterCompletedAt, ownerCompletedAt, ...trade }: TradeRow,
   userId: string,
 ) {
   const confirmation = userId === trade.owner.id ? ownerCompletedAt : requesterCompletedAt;
@@ -67,15 +60,28 @@ function tradeView(
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
+    items: lines.map(({ itemId, cardId, cardName, finish, condition, language, quantity }) => ({
+      itemId,
+      cardId,
+      cardName,
+      finish,
+      condition,
+      language,
+      quantity,
+    })),
     itemUnavailable:
       trade.status === 'PENDING' &&
-      (item.archivedAt !== null ||
-        item.collection.archivedAt !== null ||
-        item._count.trades >= item.tradeQuantity ||
-        item.cardId !== requestedCardId ||
-        item.finish !== requestedFinish ||
-        item.condition !== requestedCondition ||
-        item.language !== requestedLanguage),
+      lines.some(
+        ({ item, ...line }) =>
+          item.archivedAt !== null ||
+          item.collection.archivedAt !== null ||
+          item.collection.userId !== trade.owner.id ||
+          remaining(item) < line.quantity ||
+          item.cardId !== line.cardId ||
+          item.finish !== line.finish ||
+          item.condition !== line.condition ||
+          item.language !== line.language,
+      ),
     viewerStatus: viewerCompletedAt ? 'COMPLETED' : trade.status,
     viewerCompletedAt,
     awaitingYourReceipt: trade.status === 'ACCEPTED' && !confirmation && !beforeReceipt,
@@ -150,32 +156,54 @@ export class TradesService {
     return tradeView(trade, id);
   }
 
-  private async availableItem(
+  private async availableItems(
     tx: Prisma.TransactionClient,
-    itemId: string,
+    lines: RequestedLotDto[],
     requesterId: string,
     ownerId?: string,
   ) {
-    // Serialize competing acceptances before counting committed copies.
-    const [item] = await tx.$queryRaw<{ ownerId: string; tradeQuantity: number }[]>`
-          SELECT c.user_id AS "ownerId", i.trade_quantity AS "tradeQuantity"
-          FROM items i JOIN collections c ON c.id = i.collection_id
-          WHERE i.id = ${itemId}::uuid AND i.archived_at IS NULL AND c.archived_at IS NULL
-          ${ownerId ? Prisma.sql`FOR NO KEY UPDATE OF i` : Prisma.sql`FOR SHARE OF i`} FOR SHARE OF c
-        `;
-    if (!item) {
+    const ids = lines.map((line) => line.itemId);
+    // Lock overlapping baskets in a stable order. Read reservations in the next
+    // statement so it sees transactions that committed while waiting for a lock.
+    const locked = await tx.$queryRaw<{ id: string }[]>`
+      SELECT i.id FROM items i JOIN collections c ON c.id = i.collection_id
+      WHERE i.id IN (${Prisma.join(ids.map((id) => Prisma.sql`${id}::uuid`))})
+        AND i.archived_at IS NULL AND c.archived_at IS NULL
+      ORDER BY i.id FOR NO KEY UPDATE OF i FOR SHARE OF c
+    `;
+    if (locked.length !== ids.length) {
       if (ownerId) throw new ConflictException('The requested card is no longer available');
       throw new NotFoundException('Item not found');
     }
-    if (ownerId && item.ownerId !== ownerId) throw new ConflictException('Item owner has changed');
-    if (item.ownerId === requesterId) throw new BadRequestException('Cannot request your own item');
-
-    // Each accepted trade commits one copy. Pending requests do not reserve stock.
-    const committed = await tx.tradeRequest.count({ where: { itemId, status: 'ACCEPTED' } });
-    if (committed >= item.tradeQuantity)
-      throw new ConflictException('No copies available to trade');
-
-    return item;
+    const rows = await tx.item.findMany({
+      where: { id: { in: ids } },
+      select: { ...inventorySelect, card: { select: { name: true } } },
+    });
+    const byId = new Map(rows.map((row) => [row.id, row]));
+    const owner = rows[0].collection.userId;
+    if (ownerId && owner !== ownerId) throw new ConflictException('Item owner has changed');
+    if (owner === requesterId) throw new BadRequestException('Cannot request your own item');
+    const snapshots = lines.map(({ itemId, quantity }, position) => {
+      const item = byId.get(itemId)!;
+      if (item.collection.userId !== owner)
+        throw new BadRequestException('Select cards from one owner');
+      const available = remaining(item);
+      if (available < quantity)
+        throw new ConflictException(
+          available > 0 ? 'Not enough copies available to trade' : 'No copies available to trade',
+        );
+      return {
+        itemId,
+        quantity,
+        position,
+        cardId: item.cardId,
+        cardName: item.card.name,
+        finish: item.finish,
+        condition: item.condition,
+        language: item.language,
+      };
+    });
+    return { ownerId: owner, snapshots };
   }
 
   async update(userId: string, tradeId: string, { status, venueId }: UpdateTradeRequestDto) {
@@ -224,7 +252,7 @@ export class TradesService {
           ) {
             data = owner ? { ownerCompletedAt: now } : { requesterCompletedAt: now };
             if (owner ? trade.requesterCompletedAt : trade.ownerCompletedAt) {
-              await transferTradeCopy(tx, tradeId, trade);
+              await transferTradeItems(tx, tradeId, trade);
               data.status = 'COMPLETED';
               data.completedAt = now;
             }
@@ -239,7 +267,8 @@ export class TradesService {
           const actor = status === 'CANCELLED' ? trade.requesterId : trade.ownerId;
           if (id !== actor) throw new ForbiddenException('You cannot perform this action');
           if (status === 'ACCEPTED') {
-            await this.availableItem(tx, trade.itemId, trade.requesterId, id);
+            const lines = await tx.tradeLine.findMany({ where: { tradeId } });
+            await this.availableItems(tx, lines, trade.requesterId, id);
             await assertRequestedCard(tx, tradeId);
           }
           data = { status, respondedAt: status === 'CANCELLED' ? null : now };
@@ -254,15 +283,48 @@ export class TradesService {
     );
   }
 
-  async create(userId: string, itemId: string) {
+  async create(userId: string, dto: CreateTradeRequestDto) {
     requireAccountId(userId);
+    if ((dto.itemId === undefined) === (dto.items === undefined))
+      throw new BadRequestException('Send either itemId or items');
+    const lines = (dto.items ?? [{ itemId: dto.itemId!, quantity: 1 }]).map((line) => ({
+      ...line,
+      itemId: line.itemId.toLowerCase(),
+    }));
+    const ids = lines.map((line) => line.itemId);
+    if (new Set(ids).size !== ids.length)
+      throw new BadRequestException('Duplicate item in request');
     try {
       return await this.db.$transaction(async (tx) => {
         const requester = await this.databaseUser(tx, userId);
 
-        const item = await this.availableItem(tx, itemId, requester.id);
-        const trade = await tx.tradeRequest.create({
-          data: { requesterId: requester.id, ownerId: item.ownerId, itemId },
+        const {
+          ownerId,
+          snapshots: [first, ...rest],
+        } = await this.availableItems(tx, lines, requester.id);
+        const active = await tx.tradeLine.findFirst({
+          where: {
+            itemId: { in: ids },
+            trade: { requesterId: requester.id, status: { in: ['PENDING', 'ACCEPTED'] } },
+          },
+          select: { itemId: true },
+        });
+        if (active) throw new ConflictException('An active request already exists');
+        const { id: tradeId } = await tx.tradeRequest.create({
+          data: {
+            requesterId: requester.id,
+            ownerId,
+            itemId: first.itemId,
+            quantity: first.quantity,
+          },
+          select: { id: true },
+        });
+        if (rest.length)
+          await tx.tradeLine.createMany({
+            data: rest.map((line) => ({ ...line, tradeId })),
+          });
+        const trade = await tx.tradeRequest.findUniqueOrThrow({
+          where: { id: tradeId },
           select: tradeSelect,
         });
         return tradeView(trade, requester.id);
