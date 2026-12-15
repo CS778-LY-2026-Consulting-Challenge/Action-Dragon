@@ -1,4 +1,4 @@
-import { tradeCardNames } from '../../api/trades';
+import { TradeSafetySummary } from './TradeSafetySummary';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
@@ -146,13 +146,20 @@ function Details({ id }: { id: string }) {
   return renderPage(
     <article className="glass-panel space-y-6 p-5 sm:p-7">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="min-w-0 break-words text-xl font-semibold">{tradeCardNames(trade)}</h2>
+        <h2 className="text-xl font-semibold">Trust and Safety</h2>
         <div role="status">
           <div role="status">
             <TradeStatusBadge status={displayStatus} />
           </div>
         </div>
       </div>
+      {trade.items?.length ? (
+        <TradeSafetySummary items={trade.items} />
+      ) : (
+        <p>
+          {trade.cardName} ×{trade.quantity}
+        </p>
+      )}
       <dl className="grid gap-5 border-y border-white/10 py-5 sm:grid-cols-2">
         <Field label="Requester">{trade.requester.displayName}</Field>
         <Field label="Card owner">{trade.owner.displayName}</Field>

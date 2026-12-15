@@ -316,6 +316,7 @@ async function main() {
     console.log(
       'PASS Edge: add 2/offer 1, accept, save venue, two receipts, Home B 9/2 to 8/1, C 0/1 to 1/0, A 0/1 unchanged.',
     );
+    await require('./trade-summary-browser.cjs')({ db, web, requester: a, owner: b });
     await require('./chat-stability.cjs')({ a, b, c, web, tradeId: trade.id, itemId: item.id });
     await c.page.goto(web + '/chats?preview=1');
     await c.page.getByText('Developer preview · Sample data').waitFor();

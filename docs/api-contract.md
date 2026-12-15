@@ -89,6 +89,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 `POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体支持 `{itemId}`（一张）或 `{items: [{itemId, quantity}, ...]}`。一笔请求只涉及同一卡主，每个库存批次只能出现一次，张数为 1–9999 的整数。列表、详情和写入响应的 `items` 按提交顺序列出每个批次的名称、印次 ID、工艺、品相、语言和张数。顶层 itemId、cardName 和 quantity 保留首个批次的信息。成功返回 201，交易初始为 `PENDING`，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求按每个批次的请求张数占用库存。隔离库回归入口见[集成报告](integration-report.md)。
 
+交易摘要的每行另含 `setName`、`setCode`、`collectorNumber`、`catalogLanguage`、`printingConfirmed`、`unitPriceUsd`（每张美元参考价，十进制字符串或 null）和 `priceObservedAt`（目录价格记录时间或 null）。创建请求时按该印次和工艺保存 Scryfall 价格。未确认印次、未知工艺、语言不匹配或对应报价缺失时返回 null。迁移前的待处理请求在升级时保存首次摘要，旧的已接受或已结束交易不补写历史价格。
+
 PATCH /trades/requests/:id 的请求体只允许 status 和 venueId 二选一，缺少两者或同时提交返回 400。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
 
 GET /venues 分页返回启用的公共地点，支持 areaId 和 UUID 游标。聊天不是选点的前置条件。任一方可在已接受且无人确认收卡时单独提交 {venueId}。地点对双方可见，停用或不存在的地点返回 404。地点更新不影响交易状态与库存。

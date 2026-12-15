@@ -1,4 +1,5 @@
 import { request } from './client';
+import type { Finish, Condition } from './items';
 import type { Page } from '../types/api';
 
 export type Direction = 'incoming' | 'outgoing';
@@ -11,8 +12,15 @@ export interface RequestedLot {
 export interface TradeCard extends RequestedLot {
   cardName: string;
   cardId: string;
-  finish: string;
-  condition: string;
+  finish: Finish;
+  condition: Condition;
+  setCode: string | null;
+  setName: string | null;
+  collectorNumber: string | null;
+  catalogLanguage: string | null;
+  printingConfirmed: boolean;
+  unitPriceUsd: string | null;
+  priceObservedAt: string | null;
   language: string | null;
 }
 

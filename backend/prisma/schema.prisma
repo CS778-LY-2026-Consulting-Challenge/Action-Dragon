@@ -238,6 +238,13 @@ model TradeLine {
   finish    Finish
   condition Condition
   language  String?   @db.VarChar(16)
+  setCode          String?   @map("set_code")
+  setName          String?   @map("set_name")
+  collectorNumber  String?   @map("collector_number")
+  catalogLanguage  String?   @map("catalog_language")
+  printingConfirmed Boolean  @default(false) @map("printing_confirmed")
+  unitPriceUsd     Decimal?  @map("unit_price_usd") @db.Decimal(10, 2)
+  priceObservedAt  DateTime? @map("price_observed_at") @db.Timestamptz(3)
   trade     TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
   item      Item @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

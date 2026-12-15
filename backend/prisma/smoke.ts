@@ -104,6 +104,13 @@ const tables = {
     'finish',
     'condition',
     'language',
+    'set_code',
+    'set_name',
+    'collector_number',
+    'catalog_language',
+    'printing_confirmed',
+    'unit_price_usd',
+    'price_observed_at',
   ],
   messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at'],
 } as const;

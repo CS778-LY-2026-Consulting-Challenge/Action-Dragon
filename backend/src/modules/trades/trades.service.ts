@@ -60,14 +60,21 @@ function tradeView(
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
-    items: lines.map(({ itemId, cardId, cardName, finish, condition, language, quantity }) => ({
-      itemId,
-      cardId,
-      cardName,
-      finish,
-      condition,
-      language,
-      quantity,
+    items: lines.map((line) => ({
+      itemId: line.itemId,
+      cardId: line.cardId,
+      cardName: line.cardName,
+      finish: line.finish,
+      condition: line.condition,
+      language: line.language,
+      quantity: line.quantity,
+      setCode: line.setCode,
+      setName: line.setName,
+      collectorNumber: line.collectorNumber,
+      catalogLanguage: line.catalogLanguage,
+      printingConfirmed: line.printingConfirmed,
+      unitPriceUsd: line.unitPriceUsd?.toFixed(2) ?? null,
+      priceObservedAt: line.priceObservedAt,
     })),
     itemUnavailable:
       trade.status === 'PENDING' &&
