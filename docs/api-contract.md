@@ -57,7 +57,7 @@
 
 ## 卡牌搜索与心愿单
 
-`GET /api/cards/search` 为公开路由。q 按名称做不区分大小写的部分匹配，去除首尾空格后为 1–100 字符；setCode 为 2–8 位字母或数字，不区分大小写。只传 q 时按 name、setCode、collectorNumber、id 排序。传 oracleId 时只返回这张卡的全部印刷，按 releasedAt 从新到旧排序，日期未知的排在最后，供卡牌详情页列出版本。两个参数都缺少、oracleId 不是 UUID 或游标无效时返回 400。
+`GET /api/cards/search` 为公开路由。q 按名称做不区分大小写的部分匹配，去除首尾空格后为 3–100 字符（2026-12-15 团队确定：名称索引按三字母组匹配，更短的词只能扫描整张表；因此 Ow、Ox、X 这三个不足 3 字符的名字无法按名称搜到）；setCode 为 2–8 位字母或数字，不区分大小写。只传 q 时按 name、setCode、collectorNumber、id 排序。传 oracleId 时只返回这张卡的全部印刷，按 releasedAt 从新到旧排序，日期未知的排在最后，供卡牌详情页列出版本。两个参数都缺少、q 不足 3 个字符、oracleId 不是 UUID 或游标无效时返回 400。
 
 setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall 导入，缺失时为 null，finishes 缺失时为 []。releasedAt 是日期，传输为 UTC 零点的 ISO 时间。开发种子的 504 张卡只有基础字段，完整字段需导入 Scryfall 数据，例如 `catalog-20.ndjson` 样例。价格字段暂不返回。
 

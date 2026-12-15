@@ -39,6 +39,13 @@ describe('SearchCardsDto', () => {
     expect(errors.map((e) => e.property)).toContain('q');
   });
 
+  it('needs at least 3 characters of q after trimming', async () => {
+    const short = await check({ q: ' li ' });
+    expect(short.errors.map((e) => e.property)).toContain('q');
+    expect(JSON.stringify(short.errors[0].constraints)).toContain('q must be 3 to 100 characters');
+    expect((await check({ q: 'bol' })).errors).toHaveLength(0);
+  });
+
   it('keeps limit between 1 and 100', async () => {
     expect((await check({ q: 'bolt', limit: '0' })).errors).not.toHaveLength(0);
     expect((await check({ q: 'bolt', limit: '101' })).errors).not.toHaveLength(0);

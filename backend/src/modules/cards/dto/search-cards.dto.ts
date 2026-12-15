@@ -19,11 +19,15 @@ const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? val
  * Send q (name search), oracleId (every printing of one card), or both.
  */
 export class SearchCardsDto {
-  /** Part of the card name, case-insensitive. Required unless oracleId is sent. */
+  /**
+   * Part of the card name, case-insensitive. Required unless oracleId is sent.
+   * At least 3 characters after trimming: the name index matches 3-letter
+   * groups, so shorter text can only be found by reading every printing.
+   */
   @ValidateIf((dto: SearchCardsDto) => dto.oracleId === undefined || dto.q !== undefined)
   @Transform(trim)
   @IsString()
-  @Length(1, 100, { message: 'q must be 1 to 100 characters' })
+  @Length(3, 100, { message: 'q must be 3 to 100 characters' })
   q?: string;
 
   /** Only printings of this card, newest release first. Used by Card details. */

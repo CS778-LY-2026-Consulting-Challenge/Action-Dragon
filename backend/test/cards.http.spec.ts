@@ -108,4 +108,10 @@ describe('GET /api/cards/search', () => {
     await search({ oracleId: 'not-a-uuid' }).expect(400);
     await search({ q: name, cursor: 'nope' }).expect(400);
   });
+
+  it('rejects a name query shorter than 3 characters', async () => {
+    const res = await search({ q: 'Zz' }).expect(400);
+    expect(JSON.stringify(res.body.message)).toContain('q must be 3 to 100 characters');
+    await search({ q: 'Zz ' }).expect(400);
+  });
 });

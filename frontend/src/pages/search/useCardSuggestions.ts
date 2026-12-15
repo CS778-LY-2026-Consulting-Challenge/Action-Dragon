@@ -2,7 +2,8 @@ import { useEffect, useState } from 'react';
 import { searchCards } from '../../api/cards';
 import { groupPrintings, rankSuggestions, type CardGroup } from './cardGroups';
 
-export const MIN_CHARS = 2;
+// GET /api/cards/search rejects a name query shorter than 3 characters.
+export const MIN_CHARS = 3;
 const DEBOUNCE_MS = 250;
 const MAX_SUGGESTIONS = 4;
 // One request of printings; enough to find four different card names in practice.
