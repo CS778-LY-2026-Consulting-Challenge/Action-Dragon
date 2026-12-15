@@ -218,6 +218,95 @@ describe('/api/auth', () => {
     await api().post('/api/auth/google').send({ credential: 'token-bad-1234567890' }).expect(401);
   });
 
+  describe('PATCH /api/users/me', () => {
+    const path = '/api/users/me';
+
+    it('trims the nickname and persists it in the session and dashboard for this account only', async () => {
+      const a = await signUp(email('profile-a'));
+      const b = await signUp(email('profile-b'));
+      const cookie = cookieOf(a)!;
+      const other = cookieOf(b)!;
+      const original = await api()
+        .get(path + '/location')
+        .set('Cookie', cookie)
+        .expect(200);
+      const updated = await api()
+        .patch(path)
+        .set('Cookie', cookie)
+        .send({ displayName: '  Maya Chen  ' })
+        .expect(200);
+      expect(updated.body.data).toEqual({ ...a.body.data, displayName: 'Maya Chen' });
+      const me = await api().get('/api/auth/me').set('Cookie', cookie).expect(200);
+      expect(me.body.data).toEqual(updated.body.data);
+      const home = await api().get('/api/dashboard/summary').set('Cookie', cookie).expect(200);
+      expect(home.body.data.user.displayName).toBe('Maya Chen');
+      const location = await api()
+        .get(path + '/location')
+        .set('Cookie', cookie)
+        .expect(200);
+      expect(location.body.data).toEqual(original.body.data);
+      await api()
+        .patch(path + '/location')
+        .set('Cookie', cookie)
+        .send({ displayName: 'Ignored' })
+        .expect(400);
+      for (const extra of [
+        { id: b.body.data.id },
+        { userId: b.body.data.id },
+        { email: b.body.data.email },
+        { locationOptIn: true },
+      ]) {
+        await api()
+          .patch(path)
+          .set('Cookie', cookie)
+          .send({ displayName: 'No', ...extra })
+          .expect(400);
+      }
+      const untouched = await api().get('/api/auth/me').set('Cookie', other).expect(200);
+      expect(untouched.body.data).toEqual(b.body.data);
+      expect((await api().get('/api/auth/me').set('Cookie', cookie)).body.data).toEqual(
+        updated.body.data,
+      );
+    });
+
+    it('accepts 80 Unicode characters after trimming, rejects invalid values and allows safe retries', async () => {
+      const cookie = cookieOf(await signUp(email('profile-limits')))!;
+      const displayName = '🐉'.repeat(80);
+      for (let i = 0; i < 2; i++) {
+        const response = await api()
+          .patch(path)
+          .set('Cookie', cookie)
+          .send({ displayName: ' ' + displayName + ' ' })
+          .expect(200);
+        expect(response.body.data.displayName).toBe(displayName);
+      }
+      for (const input of [
+        undefined,
+        null,
+        '',
+        '  \t\n　',
+        100,
+        true,
+        ['a'],
+        {},
+        'a'.repeat(81),
+        displayName + 'x',
+      ]) {
+        await api().patch(path).set('Cookie', cookie).send({ displayName: input }).expect(400);
+      }
+      const me = await api().get('/api/auth/me').set('Cookie', cookie).expect(200);
+      expect(me.body.data.displayName).toBe(displayName);
+    });
+
+    it('rejects missing, stale and malformed sessions', async () => {
+      await api().patch(path).send({ displayName: 'No' }).expect(401);
+      for (const sub of [randomUUID(), 'not-a-user']) {
+        const cookie = AUTH_COOKIE_NAME + '=' + jwt.sign({ sub, email: email('gone') });
+        await api().patch(path).set('Cookie', cookie).send({ displayName: 'No' }).expect(401);
+      }
+    });
+  });
+
   it('rejects sessions that are not database users', async () => {
     const demo = AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: 'user-a', email: 'a@example.com' });
     await api().get('/api/auth/me').set('Cookie', demo).expect(401);

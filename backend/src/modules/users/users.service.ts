@@ -1,4 +1,12 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { isUUID } from 'class-validator';
+import type { SessionUser } from '@/modules/auth/auth.service';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { UpdateLocationDto } from './users.dto';
 
@@ -7,6 +15,22 @@ const LOCATION_SELECT = { areaId: true, locationOptIn: true } as const;
 @Injectable()
 export class UsersService {
   constructor(private readonly db: PrismaService) {}
+
+  async updateDisplayName(userId: string, displayName: string): Promise<SessionUser> {
+    if (!isUUID(userId)) throw new UnauthorizedException('Sign in again');
+    try {
+      return await this.db.user.update({
+        where: { id: userId },
+        data: { displayName },
+        select: { id: true, email: true, displayName: true, avatarUrl: true },
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025') {
+        throw new UnauthorizedException('Sign in again');
+      }
+      throw error;
+    }
+  }
 
   async getLocation(userId: string) {
     const user = await this.db.user.findUnique({ where: { id: userId }, select: LOCATION_SELECT });

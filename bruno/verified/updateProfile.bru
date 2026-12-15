@@ -1,0 +1,27 @@
+meta {
+  name: updateProfile
+  type: http
+  seq: 86.1
+}
+
+patch {
+  url: {{baseUrl}}/users/me
+  body: json
+  auth: none
+}
+
+body:json {
+  {
+    "displayName": "  Fixture Tester  "
+  }
+}
+
+tests {
+  test("Updates only the signed-in test account and trims the display name", function () {
+    expect(res.getStatus()).to.equal(200);
+    const user = res.getBody().data;
+    expect(user.email).to.equal(bru.getVar("fixtureEmail"));
+    expect(user.displayName).to.equal("Fixture Tester");
+    expect(Object.keys(user).sort()).to.deep.equal(["avatarUrl", "displayName", "email", "id"]);
+  });
+}
