@@ -36,6 +36,9 @@ export interface CardPrinting {
   rarity?: string | null;
   finishes?: string[];
   releasedAt?: string | null;
+  priceUsd?: string | null;
+  priceUsdFoil?: string | null;
+  priceUpdatedAt?: string | null;
 }
 
 /** One row of GET /api/wishlist, or the result of POST /api/wishlist. */
