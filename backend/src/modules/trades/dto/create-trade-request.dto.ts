@@ -6,6 +6,7 @@ import {
   IsObject,
   IsUUID,
   Max,
+  Matches,
   Min,
   ValidateIf,
   ValidateNested,
@@ -13,6 +14,10 @@ import {
 import { MAX_COPIES } from '@/modules/items/dto/create-item.dto';
 
 export class RequestedLotDto {
+  @ValidateIf((_dto, value) => value !== undefined)
+  @Matches(/^[a-f0-9]{64}$/)
+  reviewKey?: string;
+
   @IsUUID()
   itemId: string;
 

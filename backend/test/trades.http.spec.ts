@@ -840,6 +840,9 @@ describe('/api/trades/requests', () => {
       expect(ids).not.toContain(archived.id);
       expect(all.find((match: { itemId: string }) => match.itemId === second.id)).toEqual({
         activeRequestId: null,
+        priceObservedAt: null,
+        unitPriceUsd: null,
+        reviewKey: expect.stringMatching(/^[0-9a-f]{64}$/),
         setCode: 'test',
         setName: null,
         collectorNumber: '1',

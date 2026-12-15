@@ -89,6 +89,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 `POST /api/trades/requests` 已实现。登录会话须对应数据库用户，请求体支持 `{itemId}`（一张）或 `{items: [{itemId, quantity}, ...]}`。一笔请求只涉及同一卡主，每个库存批次只能出现一次，张数为 1–9999 的整数。列表、详情和写入响应的 `items` 按提交顺序列出每个批次的名称、印次 ID、工艺、品相、语言和张数。顶层 itemId、cardName 和 quantity 保留首个批次的信息。成功返回 201，交易初始为 `PENDING`，地点为空。请求自己的批次返回 400；批次不存在、批次或收藏夹已归档返回 404；剩余可交换数量不足或同一请求人对同一批次已有活跃请求返回 409。待响应请求不占用库存，已接受的请求按每个批次的请求张数占用库存。隔离库回归入口见[集成报告](integration-report.md)。
 
+附近匹配的每个批次带有 `unitPriceUsd`、`priceObservedAt` 和 `reviewKey`。玩家核对卡片后，客户端将对应的 `reviewKey` 随每个 `{itemId, quantity}` 提交。如果卡主、卡片详情或参考价与核对时不同，服务端返回 409，整笔请求回滚。旧客户端仍可省略此字段。
+
 交易摘要的每行另含 `setName`、`setCode`、`collectorNumber`、`catalogLanguage`、`printingConfirmed`、`unitPriceUsd`（每张美元参考价，十进制字符串或 null）和 `priceObservedAt`（目录价格记录时间或 null）。创建请求时按该印次和工艺保存 Scryfall 价格。未确认印次、未知工艺、语言不匹配或对应报价缺失时返回 null。迁移前的待处理请求在升级时保存首次摘要，旧的已接受或已结束交易不补写历史价格。
 
 待接受时卡主撤回印次确认，相关明细会标记 printingChanged，显示当前印次确认状态，撤回期间不显示旧报价。详情的 printingReview 返回 revision 和双方的复核状态；双方分别 PATCH 同一请求，发送 `{reviewRevision: revision}` 确认当前摘要。双方复核完成后卡主才能接受，过期版本和提前接受均返回 409。再次撤回或恢复印次确认后，双方需要复核新版摘要。附近匹配列表返回系列名、系列代码、收藏编号、工艺、品相、语言和印次确认状态；组牌中的批次不计入匹配列表或数量，也不能新建请求或接受待处理请求。

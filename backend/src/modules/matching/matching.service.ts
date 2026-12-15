@@ -3,6 +3,7 @@ import { Prisma, type Condition, type Finish } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
 import type { MatchCountQuery, MatchQuery } from './matching.controller';
+import { offerReviewKey } from '../trades/offer-review';
 
 interface Match {
   itemId: string;
@@ -15,6 +16,8 @@ interface Match {
   condition: Condition;
   language: string | null;
   printingConfirmed: boolean;
+  unitPriceUsd: string | null;
+  priceObservedAt: Date | null;
   owner: { id: string; displayName: string; avatarUrl: string | null };
   areaName: string;
   distanceBand: string;
@@ -33,6 +36,9 @@ const nearbyLots = (userId: string) => Prisma.sql`
   SELECT i.id AS "itemId", k.id AS "cardId", k.oracle_id AS "oracleId", k.name AS "cardName",
     k.set_code AS "setCode", k.set_name AS "setName", k.collector_number AS "collectorNumber", i.finish, i.condition,
     coalesce(i.language,k.lang) AS language, i.printing_confirmed AS "printingConfirmed",
+    CASE WHEN i.printing_confirmed AND (i.language IS NULL OR k.lang IS NULL OR lower(i.language)=lower(k.lang))
+      THEN CASE i.finish WHEN 'NONFOIL' THEN k.price_usd WHEN 'FOIL' THEN k.price_usd_foil END
+    END::text AS "unitPriceUsd", k.price_updated_at AS "priceObservedAt",
     json_build_object('id', u.id, 'displayName', u.display_name, 'avatarUrl', u.avatar_url) AS owner,
     a.name AS "areaName",
     6371 * acos(least(1, greatest(-1,
@@ -65,6 +71,7 @@ export class MatchingService {
     const rows = await this.db.$queryRaw<Match[]>`
       WITH candidates AS (${nearbyLots(userId)})
       SELECT "itemId", "cardId", "cardName", "setCode", "setName", "collectorNumber", finish, condition, language, "printingConfirmed", owner, "areaName", "tradeQuantity",
+        "unitPriceUsd", CASE WHEN "unitPriceUsd" IS NOT NULL THEN "priceObservedAt" END AS "priceObservedAt",
         (SELECT t.id FROM trade_lines l JOIN trade_requests t ON t.id=l.trade_id
          WHERE t.requester_id=${userId}::uuid AND l.item_id=candidates."itemId"
            AND t.status IN ('PENDING', 'ACCEPTED')) AS "activeRequestId",
@@ -81,7 +88,10 @@ export class MatchingService {
         )
       ORDER BY "itemId" LIMIT ${limit + 1}
     `;
-    const items = rows.slice(0, limit);
+    const items = rows.slice(0, limit).map((row) => ({
+      ...row,
+      reviewKey: offerReviewKey(row.owner.id, row),
+    }));
     return { items, nextCursor: rows.length > limit ? items[limit - 1].itemId : null };
   }
 

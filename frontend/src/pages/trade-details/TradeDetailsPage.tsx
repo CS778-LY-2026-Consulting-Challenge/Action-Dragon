@@ -94,7 +94,14 @@ function Details({ id }: { id: string }) {
       <section className="max-w-3xl space-y-5">
         {(direction || result) && (
           <Link
-            to={direction === 'outgoing' ? '/trades?direction=outgoing' : '/trades'}
+            to={
+              state?.filter
+                ? '/trades?' +
+                  new URLSearchParams({ direction: direction ?? 'incoming', status: state.filter })
+                : direction === 'outgoing'
+                  ? '/trades?direction=outgoing'
+                  : '/trades'
+            }
             className="text-sm text-muted underline"
           >
             Back to trade requests

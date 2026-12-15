@@ -24,7 +24,7 @@ export function RequestTradeButton({
     );
   return (
     <button type="button" className="button button-primary" disabled={busy} onClick={onRequest}>
-      {busy ? 'Sending…' : 'Request trade'}
+      Review request
     </button>
   );
 }

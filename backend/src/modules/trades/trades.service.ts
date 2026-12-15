@@ -10,6 +10,7 @@ import { Prisma, TradeStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
 import { assertRequestedCard, transferTradeItems } from './transfer-trade-copy';
+import { offerReviewKey } from './offer-review';
 
 import type { CreateTradeRequestDto, RequestedLotDto } from './dto/create-trade-request.dto';
 import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
@@ -363,10 +364,12 @@ export class TradesService {
     requireAccountId(userId);
     if ((dto.itemId === undefined) === (dto.items === undefined))
       throw new BadRequestException('Send either itemId or items');
-    const lines = (dto.items ?? [{ itemId: dto.itemId!, quantity: 1 }]).map((line) => ({
-      ...line,
-      itemId: line.itemId.toLowerCase(),
-    }));
+    const lines: RequestedLotDto[] = (dto.items ?? [{ itemId: dto.itemId!, quantity: 1 }]).map(
+      (line) => ({
+        ...line,
+        itemId: line.itemId.toLowerCase(),
+      }),
+    );
     const ids = lines.map((line) => line.itemId);
     if (new Set(ids).size !== ids.length)
       throw new BadRequestException('Duplicate item in request');
@@ -403,7 +406,18 @@ export class TradesService {
           where: { id: tradeId },
           select: tradeSelect,
         });
-        return tradeView(trade, requester.id);
+        const view = tradeView(trade, requester.id);
+        for (const [index, card] of view.items.entries()) {
+          const key = lines[index].reviewKey;
+          if (
+            key &&
+            key !==
+              offerReviewKey(ownerId, { ...card, language: card.language ?? card.catalogLanguage })
+          ) {
+            throw new ConflictException('This offer changed. Review the latest cards and prices.');
+          }
+        }
+        return view;
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError) {

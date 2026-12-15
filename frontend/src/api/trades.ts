@@ -7,6 +7,7 @@ export type Direction = 'incoming' | 'outgoing';
 export interface RequestedLot {
   itemId: string;
   quantity: number;
+  reviewKey?: string;
 }
 
 export interface TradeCard extends RequestedLot {
@@ -70,8 +71,10 @@ export function listTradeRequests(
   direction: Direction,
   cursor: string | null,
   signal: AbortSignal,
+  status?: TradeRequest['status'],
 ) {
   const query = new URLSearchParams({ direction });
+  if (status) query.set('status', status);
   if (cursor) query.set('cursor', cursor);
   return request<Page<TradeRequest>>('/trades/requests?' + query, { signal });
 }
@@ -127,6 +130,9 @@ export interface Match {
   condition: Condition;
   language: string | null;
   printingConfirmed: boolean;
+  reviewKey: string;
+  unitPriceUsd: string | null;
+  priceObservedAt: string | null;
   owner: TradeDetails['owner'];
   areaName: string;
   distanceBand: string;

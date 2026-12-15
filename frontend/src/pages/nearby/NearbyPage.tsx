@@ -1,12 +1,23 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
-import { listMatches, requestTrade, type RequestedLot, type Match } from '../../api/trades';
+import {
+  listMatches,
+  requestTrade,
+  type RequestedLot,
+  type Match,
+  type TradeCard,
+} from '../../api/trades';
+import { TradeSafetySummary } from '../trade-details/TradeSafetySummary';
 import { useAuth } from '../../auth/AuthContext';
 import { printingLabel } from '../card-details/printings';
 import { CONDITIONS, finishLabel } from '../collection/ItemFields';
 import { RequestTradeButton } from '../../components/RequestTradeButton';
 import type { Page } from '../../types/api';
+
+function focusReview(node: HTMLHeadingElement | null) {
+  node?.focus();
+}
 
 export function NearbyPage() {
   const { user } = useAuth();
@@ -38,6 +49,7 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
   const [sent, setSent] = useState<Record<string, string>>({});
   const [sending, setSending] = useState(false);
   const [requestError, setRequestError] = useState('');
+  const [review, setReview] = useState<{ ownerName: string; cards: TradeCard[] } | null>(null);
 
   async function send(lines: RequestedLot[]) {
     setSending(true);
@@ -49,7 +61,16 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
         ...Object.fromEntries(lines.map((line) => [line.itemId, trade.id])),
       }));
       setSelected([]);
+      setReview(null);
     } catch (error) {
+      if (error instanceof ApiError && [404, 409].includes(error.status)) {
+        setReview(null);
+        setSelected([]);
+        setPage(undefined);
+        setError('');
+        setLoading(true);
+        setQuery({ cursor: null });
+      }
       setRequestError(
         error instanceof ApiError
           ? error.message
@@ -88,6 +109,66 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
   const copies = selected.reduce((sum, line) => sum + line.quantity, 0);
   // Every match for one wishlist item is the same card, so any row names it.
   const cardName = matches?.find((m) => m.cardName)?.cardName;
+  function openReview(lines: RequestedLot[]) {
+    const cards = lines.map((line) => {
+      const match = matches!.find((row) => row.itemId === line.itemId)!;
+      return {
+        ...match,
+        quantity: line.quantity,
+        cardName: match.cardName ?? match.cardId,
+        printingChanged: false,
+        catalogLanguage: null,
+      };
+    });
+    setSelected(lines);
+    setRequestError('');
+    setReview({ ownerName: cards[0].owner.displayName, cards });
+  }
+  const failure = requestError && (
+    <p role="alert">
+      {requestError}{' '}
+      <Link className="underline" to="/trades?direction=outgoing">
+        Check outgoing requests
+      </Link>
+    </p>
+  );
+  if (review)
+    return (
+      <section className="glass-panel max-w-3xl space-y-5 p-5 sm:p-7">
+        <h2 tabIndex={-1} ref={focusReview} className="text-xl font-semibold">
+          Review your request to {review.ownerName}
+        </h2>
+        <TradeSafetySummary items={review.cards} />
+        {failure}
+        <div className="flex flex-wrap gap-3">
+          <button
+            className="button button-primary"
+            disabled={sending}
+            onClick={() =>
+              void send(
+                review.cards.map(({ itemId, quantity, reviewKey }) => ({
+                  itemId,
+                  quantity,
+                  reviewKey,
+                })),
+              )
+            }
+          >
+            {sending ? 'Sending…' : 'Send trade request'}
+          </button>
+          <button
+            className="button button-secondary"
+            disabled={sending}
+            onClick={() => {
+              setReview(null);
+              setRequestError('');
+            }}
+          >
+            Edit selection
+          </button>
+        </div>
+      </section>
+    );
   return (
     <>
       {wishlistItemId && (
@@ -123,6 +204,11 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
             <div>
               <h2 className="break-all">{m.cardName ?? 'Card ' + m.cardId}</h2>
               <p className="text-sm">{description}</p>
+              <p className="text-sm text-muted">
+                {m.unitPriceUsd == null
+                  ? 'No reference price'
+                  : `Scryfall · USD ${m.unitPriceUsd} per card`}
+              </p>
               {!m.printingConfirmed && (
                 <p className="text-sm text-amber-200">Printing unconfirmed</p>
               )}
@@ -182,7 +268,7 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
                 <RequestTradeButton
                   activeRequestId={active}
                   busy={sending}
-                  onRequest={() => send([{ itemId: m.itemId, quantity: 1 }])}
+                  onRequest={() => openReview([{ itemId: m.itemId, quantity: 1 }])}
                 />
               )}
             </div>
@@ -195,25 +281,18 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
           className="glass-panel flex flex-wrap items-center justify-between gap-4 p-4"
           onSubmit={(event) => {
             event.preventDefault();
-            void send(selected);
+            openReview(selected);
           }}
         >
           <span>
             {copies} {copies === 1 ? 'card' : 'cards'} from {owner.displayName}
           </span>
           <button type="submit" className="button button-primary" disabled={sending}>
-            {sending ? 'Sending…' : 'Request selected cards'}
+            Review selected cards
           </button>
         </form>
       )}
-      {requestError && (
-        <p role="alert">
-          {requestError}{' '}
-          <Link className="underline" to="/trades?direction=outgoing">
-            Check outgoing requests
-          </Link>
-        </p>
-      )}
+      {failure}
       {loading && <p role="status">Loading matches…</p>}
       {error && <p role="alert">{error}</p>}
       {!loading && !error && !matches?.length && !page?.nextCursor && (

@@ -4,6 +4,15 @@ import { CONDITIONS, finishLabel, LANGUAGES } from '../collection/ItemFields';
 
 export function TradeSafetySummary({ items }: { items: TradeCard[] }) {
   const total = items.reduce((sum, line) => sum + line.quantity, 0);
+  let cents = 0n;
+  let pricedCopies = 0;
+  for (const line of items) {
+    if (line.unitPriceUsd == null) continue;
+    // The API supplies fixed two-decimal USD amounts.
+    cents += BigInt(line.unitPriceUsd.replace('.', '')) * BigInt(line.quantity);
+    pricedCopies += line.quantity;
+  }
+  const value = `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
   return (
     <section aria-labelledby="trade-summary" className="space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -87,6 +96,15 @@ export function TradeSafetySummary({ items }: { items: TradeCard[] }) {
           );
         })}
       </ul>
+      <div className="flex flex-wrap justify-between gap-2 text-sm">
+        <span className="text-muted">Scryfall reference value</span>
+        <span className="font-semibold">
+          {pricedCopies === 0 ? 'No prices available' : 'USD ' + value}
+          {pricedCopies > 0 &&
+            pricedCopies < total &&
+            ` · ${pricedCopies} of ${total} copies priced`}
+        </span>
+      </div>
     </section>
   );
 }

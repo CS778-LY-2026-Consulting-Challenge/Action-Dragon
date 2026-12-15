@@ -25,12 +25,14 @@ test('Collection and Trades clients preserve the paged envelope and direction cu
     assert.deepEqual(await getItems(signal), inventory);
     assert.deepEqual(await listTradeRequests('incoming', null, signal), trades);
     assert.deepEqual(await listTradeRequests('outgoing', 'x+y', signal), trades);
+    assert.deepEqual(await listTradeRequests('incoming', 'next', signal, 'ACCEPTED'), trades);
     assert.deepEqual(
       fetch.mock.calls.map((call) => call.arguments[0]),
       [
         '/api/items',
         '/api/trades/requests?direction=incoming',
         '/api/trades/requests?direction=outgoing&cursor=x%2By',
+        '/api/trades/requests?direction=incoming&status=ACCEPTED&cursor=next',
       ],
     );
     for (const {

@@ -66,6 +66,7 @@ module.exports = async function verifyTradeSummary({ db, web, requester, owner }
   await setDeck(false);
   assert.equal(await counts(), 3);
   const nearby = await requester.ctx.newPage();
+  let trade;
   try {
     await nearby.goto(web + '/nearby?wishlistItemId=' + wishId);
     for (const version of [
@@ -76,14 +77,62 @@ module.exports = async function verifyTradeSummary({ db, web, requester, owner }
       await nearby.getByRole('checkbox', { name: version }).waitFor();
       assert(await nearby.getByText(version).isVisible());
     }
+    const single = nearby.getByRole('button', { name: 'Review request', exact: true }).first();
+    await single.click();
+    await nearby.getByRole('button', { name: 'Edit selection' }).click();
+    for (const checkbox of await nearby.getByRole('checkbox').all()) await checkbox.check();
+    await nearby
+      .getByRole('article')
+      .filter({ hasText: /TUA.*Non-foil/ })
+      .getByRole('spinbutton')
+      .fill('2');
+    await nearby.getByRole('button', { name: 'Review selected cards' }).click();
+    await nearby.getByText('USD 9.00 · 3 of 4 copies priced', { exact: true }).waitFor();
+    assert((await matches()).every((m) => !m.activeRequestId));
+    // A price refresh between review and send must roll back every card in the basket.
+    await db.cardCatalog.update({ where: { id: first.id }, data: { priceUsd: '1.26' } });
+    await nearby.getByRole('button', { name: 'Send trade request' }).click();
+    await nearby.getByRole('alert').filter({ hasText: 'This offer changed' }).waitFor();
+    assert((await matches()).every((m) => !m.activeRequestId));
+    await db.cardCatalog.update({ where: { id: first.id }, data: { priceUsd: '1.25' } });
+    await nearby.reload();
+    // Select in a known order so the saved multi-card summary can be compared line by line.
+    for (const version of [/TUA.*Non-foil/, /TUB.*Foil/, /TUA.*Foil.*Moderately Played/])
+      await nearby.getByRole('checkbox', { name: version }).check();
+    await nearby
+      .getByRole('article')
+      .filter({ hasText: /TUA.*Non-foil/ })
+      .getByRole('spinbutton')
+      .fill('2');
+    await nearby.getByRole('button', { name: 'Review selected cards' }).click();
+    const sent = nearby.waitForResponse(
+      (r) => r.url().endsWith('/api/trades/requests') && r.request().method() === 'POST',
+    );
+    await nearby.getByRole('button', { name: 'Send trade request' }).click();
+    const response = await sent;
+    assert.equal(response.status(), 201);
+    trade = (await response.json()).data;
+    await nearby.goto(web + '/trades?direction=outgoing');
+    await nearby.getByLabel('Status', { exact: true }).selectOption('PENDING');
+    await nearby
+      .getByRole('listitem')
+      .filter({ hasText: trade.id })
+      .getByText('View details')
+      .click();
+    await nearby.getByText('Back to trade requests').click();
+    assert.equal(await nearby.getByLabel('Status', { exact: true }).inputValue(), 'PENDING');
+    await nearby.getByLabel('Status', { exact: true }).selectOption('DECLINED');
+    await nearby
+      .getByRole('region', { name: 'Outgoing requests' })
+      .getByRole('button', { name: 'Refresh' })
+      .waitFor();
+    await nearby.waitForFunction(
+      () => !document.body.textContent.includes('Loading outgoing requests'),
+    );
+    assert.equal(await nearby.getByText(trade.id, { exact: true }).count(), 0);
   } finally {
     await nearby.close();
   }
-  const created = await requester.ctx.request.post(web + '/api/trades/requests', {
-    data: { items },
-  });
-  assert.equal(created.status(), 201);
-  const trade = (await created.json()).data;
   assert.equal(trade.status, 'PENDING');
   assert.deepEqual(
     trade.items.map((l) => l.unitPriceUsd),
