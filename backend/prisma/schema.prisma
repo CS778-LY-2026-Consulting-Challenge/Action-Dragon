@@ -130,6 +130,8 @@ model CardCatalog {
   @@unique([id, oracleId])
   @@index([oracleId])
   @@index([name])
+  // Substring name search (ILIKE '%q%'). pg_trgm is created in the migration.
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "card_catalog_name_trgm_idx")
   @@index([setCode, collectorNumber])
   @@map("card_catalog")
 }

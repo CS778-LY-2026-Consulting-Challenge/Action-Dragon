@@ -72,27 +72,35 @@ export class CardsService {
         ]
       : [{ name: 'asc' }, { setCode: 'asc' }, { collectorNumber: 'asc' }, { id: 'asc' }];
 
-    const rows = await this.db.cardCatalog.findMany({
-      where,
-      orderBy,
-      take: limit + 1,
-      ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
-      select: {
-        id: true,
-        oracleId: true,
-        name: true,
-        setCode: true,
-        collectorNumber: true,
-        imageUrl: true,
-        setName: true,
-        typeLine: true,
-        manaCost: true,
-        oracleText: true,
-        rarity: true,
-        finishes: true,
-        releasedAt: true,
-      },
-    });
+    // Plan the query for this search's own text. Prisma reuses one prepared
+    // statement, and after five runs PostgreSQL may switch to a generic plan
+    // that always uses the trigram index. One- and two-letter searches have no
+    // trigrams, so that plan reads the whole index: about 2 s instead of a few
+    // ms on the full catalogue. SET LOCAL lasts only for this transaction.
+    const [, rows] = await this.db.$transaction([
+      this.db.$executeRaw`SET LOCAL plan_cache_mode = force_custom_plan`,
+      this.db.cardCatalog.findMany({
+        where,
+        orderBy,
+        take: limit + 1,
+        ...(query.cursor ? { cursor: { id: decodeCursor(query.cursor) }, skip: 1 } : {}),
+        select: {
+          id: true,
+          oracleId: true,
+          name: true,
+          setCode: true,
+          collectorNumber: true,
+          imageUrl: true,
+          setName: true,
+          typeLine: true,
+          manaCost: true,
+          oracleText: true,
+          rarity: true,
+          finishes: true,
+          releasedAt: true,
+        },
+      }),
+    ]);
 
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
