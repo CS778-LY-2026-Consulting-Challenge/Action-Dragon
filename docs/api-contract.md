@@ -1,6 +1,6 @@
 # HTTP API 合同
 
-根路径为 `/api`。本次核对基于迁移分支 cc0314b 与 sprint1 2608df9。36 项中 27 项已注册，4 项计划中，5 项独立收藏夹操作不属于 Sprint 1。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
+根路径为 `/api`。Sprint 2 个人资料与位置接口以 `/users/me` 系列为准。成功响应描述 data 字段，除 204 外统一包装为 `{data,message}`。
 
 ## 通用规则
 
@@ -23,8 +23,9 @@
 | Pony           | `POST /auth/google`                  | 公开     | 已实现       | {credential}，Google 按钮返回的 ID token                                        | 200 Session，写 HttpOnly Cookie                                    |
 | Pony           | `GET /auth/me`                       | 会话     | 已实现       | 无                                                                              | 200 Session，从 users 表读取                                       |
 | Pony           | `POST /auth/logout`                  | 公开     | 已实现       | 无                                                                              | 200 {ok:true}，清 Cookie                                           |
-| Hardian        | `GET /me`                            | 本人     | Planned      | 无                                                                              | 200 Profile                                                        |
-| Hardian        | `PATCH /me`                          | 本人     | Planned      | displayName?, avatarUrl?, areaId?, locationOptIn?                               | 200 Profile；启用定位须已选择区域                                  |
+| hxin392        | `PATCH /users/me`                    | 本人     | 已实现       | {displayName}                                                                   | 200 Session，更新本人昵称                                          |
+| Hardian        | `GET /users/me/location`             | 本人     | 已实现       | 无                                                                              | 200 LocationSettings                                               |
+| Hardian        | `PATCH /users/me/location`           | 本人     | 已实现       | areaId?, locationOptIn?                                                         | 200 LocationSettings，启用共享须已选区域                           |
 | Pony           | `GET /cards/search`                  | 公开     | 已实现       | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项                        | 200 Page<CardPrinting>，卡名与版本分组查询共用                     |
 | Nora           | `GET /collections`                   | 本人     | Out of Scope | cursor?, limit?                                                                 | 200 Page<Collection>，活动收藏夹                                   |
 | Nora           | `POST /collections`                  | 本人     | Out of Scope | name, description?                                                              | 201 Collection                                                     |
@@ -41,7 +42,8 @@
 | Pony           | `DELETE /wishlist/:id`               | 本人     | 已实现¹      | 条目 ID                                                                         | 204                                                                |
 | Pony           | `POST /import/decklist/preview`      | 本人     | 已实现¹      | {text}，限制同导入                                                              | 200 {lines}，每行的匹配结果、原因或建议卡名，只读不写入            |
 | Pony           | `POST /import/decklist`              | 本人     | 已实现¹      | {text}，最多 20000 字符、250 行卡牌                                             | 200 {addedCount,rows,skipped:[{line,reason}]}，导入本人 Wishlist   |
-| Hardian        | `GET /areas`                         | 公开     | Planned      | city?, cursor?, limit?                                                          | 200 Page<Area>                                                     |
+| Hardian        | `GET /areas`                         | 会话     | 已实现       | q?, limit?                                                                      | 200 Area[]，按区域或城市查询                                       |
+| Hardian        | `GET /areas/:id`                     | 会话     | 已实现       | 区域 UUID                                                                       | 200 Area，不存在返回 404                                           |
 | Huanyu         | `GET /venues`                        | 公开     | 已实现       | areaId?, cursor?, limit?                                                        | 200 Page<Venue>，仅启用地点                                        |
 | Hardian / Nora | `GET /trades/matches`                | 本人     | 已实现¹      | wishlistItemId?, radiusKm?, cursor?, limit?                                     | 200 Page<Match>，区域授权和可交换库存                              |
 | Pony           | `GET /trades/matches/counts`         | 本人     | 已实现¹      | radiusKm?                                                                       | 200 {radiusKm,counts}，每个心愿项的匹配数，供心愿单标记            |
@@ -131,6 +133,14 @@ PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临�
 - 页面每 3 秒刷新当前交易的新消息；跟进分页直到追上已见记录，按 id 去重并保留已载入历史。切换交易/账号或卸载时中止请求、清理上一用户状态。发送失败保留输入，发送中防止重复点击。
 - A/B/C 测试身份已用于真实 HTTP 测试，包括发送、越权、分页、伪造 senderId、正文校验、终态与并发取消。前端轮询及正式 Google 登录属于独立验收范围。
 
+## 个人资料与位置（Sprint 2）
+
+- `GET /auth/me` 读取当前账号。`PATCH /users/me` 只接受 JSON `{"displayName":"  Maya Chen  "}`。服务端去除首尾空白后校验 1–80 个字符，成功返回 `200` 和更新后的 Session，例如 `{"data":{"id":"<本人 UUID>","email":"maya@example.test","displayName":"Maya Chen","avatarUrl":null},"message":"ok"}`。
+- 用户 ID 取自已验证的 JWT。缺少会话、会话失效或账号不存在返回 401。缺少昵称、空白、非字符串、超长或携带额外字段（包括 id、userId、email 和 locationOptIn）返回 400。重复提交同一有效昵称返回 200。更新不会改变区域和位置共享设置。
+- `GET /users/me/location` 读取当前区域与授权状态。`PATCH /users/me/location` 只更新提交的位置字段。清除区域传 `areaId: null`，同时须确保共享已关闭。区域不存在或未选区域开启共享返回 400。
+- `GET /areas` 需要会话。q 最多 100 字符，limit 为 1–50，默认 20。返回数组，按城市与名称排序。只有带区域的账号可在 Profile 中开启共享，区域选择仍等待 Area Picker。
+- 可在独立测试数据库运行 `npm run test:auth` 验证改名、会话、首页、账号隔离与位置回归。Bruno 的 `updateProfile` 在登录后使用测试账号执行。
+
 ## 登录与身份
 
 12 月 4 日起登录由 Pony 负责，内存中的演示账号 user-a / user-b 已移除。所有登录方式都把 users.id 写入 JWT 的 sub，私有接口直接使用该 UUID。users 表的改动（password_hash 可空、google_sub、email_verified_at、email_verifications 表）由 Hardian 评审。
@@ -147,10 +157,10 @@ PENDING 时卡主可接受或拒绝，请求人可取消。每笔 ACCEPTED 临�
 
 | 视图                        | 字段与来源                                                                                                                                                                                                                                                                                                                         |
 | --------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Session / Profile           | Session 包含 id、email、displayName（string）和 avatarUrl（可空）。Profile 规划另含 avatarUrl、areaId（可空）、locationOptIn（boolean）。公开用户仅 id、displayName、avatarUrl。                                                                                                                                                   |
+| Session / LocationSettings  | Session 仅含 id、email、displayName 和可空的 avatarUrl。LocationSettings 仅含可空的 areaId 和布尔值 locationOptIn。公开用户引用不包含邮箱。                                                                                                                                                                                        |
 | CardPrinting / WishlistItem | 卡牌 13 个字段见[团队公共类型](../frontend/src/types/api.ts)，映射 card_catalog 的同名 snake_case 列。WishlistItem 含 id、oracleId、cardId（可空）、quantity、createdAt 和目录展示 card；数据库缺少代表印刷时 Service 允许 card 为 null。                                                                                          |
 | Collection / Item           | Collection 含 id、name、description（可空）、createdAt、updatedAt。Item 含 id、collectionId、cardId、quantity、tradeQuantity、printingConfirmed、inDeck、finish、condition、language（可空）、purchasePrice、currency（成对可空）、createdAt。均映射对应业务表；购入价为十进制字符串。                                             |
-| Area / Venue / Match        | Area 含 id、name、city。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。distanceBand 取 under 500 m、500 m – 2 km、2–5 km、5–10 km、10–25 km、over 25 km 之一，与 Figma 的 Within 档位一致                                               |
+| Area / Venue / Match        | Area 含 id、name、city、latitude、longitude，坐标为区域中心。Venue 含 id、areaId、name、address。Match 含 itemId、cardId、cardName、公开 owner、areaName、distanceBand、tradeQuantity，不回传个人坐标。distanceBand 取 under 500 m、500 m – 2 km、2–5 km、5–10 km、10–25 km、over 25 km 之一，与 Figma 的 Within 档位一致          |
 | Import                      | addedCount 为加入心愿单的总张数，rows 为新建（new）或累加（merged）的心愿单行及其行号、本次张数和导入后张数，skipped 元素含行号 line（从 1 开始）与可直接显示的 reason，按行号升序。预览的 lines 每行含行号、数量、卡名、分区、匹配的 ID 与版本信息、图片，或没匹配上的原因与建议卡名，字段见“卡组导入”。                          |
 | Trade                       | id、requester、owner、itemId、cardName、quantity、status、viewerStatus、awaitingYourReceipt、itemUnavailable、venue、createdAt、respondedAt、completedAt、viewerCompletedAt。双方为公开用户。venue 为 {id,name,address} 或 null。canSelectVenue、canCancel 为当前用户的选点和取消权限。响应与完成时间可空。cardName 取自请求快照。 |
 | Dashboard / Message         | [个人公共类型](../frontend/src/types/personal.ts)列出每个字段。首页聚合在同一快照内完成。消息的 id、tradeRequestId、senderId、content、createdAt 分别映射 messages 的五列；后端生成 id 与时间。                                                                                                                                    |
