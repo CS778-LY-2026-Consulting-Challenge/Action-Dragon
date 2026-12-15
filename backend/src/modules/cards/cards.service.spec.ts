@@ -14,11 +14,31 @@ const card = (n: number) => ({
 
 describe('CardsService.search', () => {
   let findMany: jest.Mock;
+  let executeRaw: jest.Mock;
+  let transaction: jest.Mock;
   let service: CardsService;
 
   beforeEach(() => {
     findMany = jest.fn();
-    service = new CardsService({ cardCatalog: { findMany } } as unknown as PrismaService);
+    executeRaw = jest.fn((sql: TemplateStringsArray) => sql.join(''));
+    // A batch transaction runs its queries in order and resolves to their results.
+    transaction = jest.fn((queries: unknown[]) => Promise.all(queries));
+    service = new CardsService({
+      cardCatalog: { findMany },
+      $executeRaw: executeRaw,
+      $transaction: transaction,
+    } as unknown as PrismaService);
+  });
+
+  it('plans each search for its own text, inside one transaction', async () => {
+    findMany.mockResolvedValue([]);
+
+    await service.search({ q: 'li' });
+
+    expect(transaction).toHaveBeenCalledTimes(1);
+    const [setting] = transaction.mock.calls[0][0];
+    expect(setting).toBe('SET LOCAL plan_cache_mode = force_custom_plan');
+    expect(findMany).toHaveBeenCalledTimes(1);
   });
 
   it('searches by name, case-insensitive, with the default page size', async () => {
