@@ -263,9 +263,9 @@ async function run() {
       "select contype::text AS kind,count(*)::int AS count from pg_constraint where connamespace='public'::regnamespace and conrelid <> '_prisma_migrations'::regclass and contype in ('p','f','c') group by contype",
     );
     assert.deepEqual(Object.fromEntries(constraints.map((x) => [x.kind, x.count])), {
-      p: 14,
-      f: 24,
-      c: 15,
+      p: 15,
+      f: 27,
+      c: 17,
     });
     await assert.rejects(
       db.message.create({

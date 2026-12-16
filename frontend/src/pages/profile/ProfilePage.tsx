@@ -11,6 +11,7 @@ import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { FormError, problemText } from '../../auth/AuthUi';
 import { Icon } from '../../components/Icons';
+import { ReceivedReviews } from '../reviews/Reviews';
 import { AreaPicker } from './AreaPicker';
 
 const panel = 'glass-panel min-w-0 rounded-[22px] p-5 sm:p-6';
@@ -461,6 +462,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
               </>
             )}
           </form>
+          <ReceivedReviews viewer={user.id} />
           <section className={panel} aria-labelledby="account-title">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>

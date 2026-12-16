@@ -20,6 +20,7 @@ export const titles = {
   TRADE_ACCEPTED: 'Trade accepted',
   TRADE_DECLINED: 'Trade declined',
   TRADE_CANCELLED: 'Trade cancelled',
+  REVIEW_RECEIVED: 'New trade review',
   TRADE_COMPLETED: 'Trade completed',
 };
 

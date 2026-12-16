@@ -1,0 +1,22 @@
+meta {
+  name: myReviews
+  type: http
+  seq: 86.4
+}
+
+get {
+  url: {{baseUrl}}/users/me/reviews
+  body: none
+  auth: none
+}
+
+tests {
+  test("Review summary belongs to the session", function () {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody().data;
+    expect(data.viewerId).to.match(/^[0-9a-f-]{36}$/i);
+    expect(data.items).to.be.an('array');
+    expect(data.count).to.be.at.least(data.items.length);
+    if (!data.count) expect(data.average).to.equal(null);
+  });
+}

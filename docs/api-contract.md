@@ -130,7 +130,7 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 | 聊天中屏蔽 | `blocks` 记录屏蔽者、被屏蔽者及创建时间，用户对唯一。从交易聊天屏蔽对方时验证参与身份；匹配及创建新请求时检查两个方向的屏蔽关系。 | A 屏蔽 B 后，双方的匹配列表都不再显示对方。即使持有旧的卡片链接，也无法在两人间新建请求。重复屏蔽只保留一条记录。      |
 | 爽约次数   | 建议按交易记录明确提交的爽约标记，保存交易、标记人、被标记者和时间，以（交易、被标记者）去重。个人页独立统计爽约和已完成交易。    | 已接受交易的参与者可标记对方爽约。重复标记只计一次。未点击 Received 不自动产生爽约，两人的收卡确认仍是完成交易的条件。 |
 
-第 6 周评分表也在本次评审范围内。建议 `trade_ratings` 保存交易、评分人、被评分人、分数和提交时间，以（交易、评分人）保证每人每笔最多一条。仅当共享状态为 COMPLETED 后，双方才可互评。
+第 6 周评分功能见 #178。`trade_ratings` 保存交易、评分人、被评分人、分数和提交时间，以（交易、评分人）保证每人每笔最多一条。仅当共享状态为 COMPLETED 后，双方才可互评。
 
 评审时需确定屏蔽对已有交易聊天的影响，以及谁可以复核或撤销爽约标记。举报、屏蔽和爽约的接口及数据库迁移分别在周三、周四的实现任务中交付。
 
@@ -204,3 +204,13 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 - `PATCH /notifications/:id/read` 和 `PATCH /notifications/read-all` 提交 `{}`，分别返回 `{"id":"<uuid>","readAt":"<ISO timestamp>"}` 和 `{"updatedCount":1}`。通知已读不改变正文或交易状态。铃铛只计交易事件，消息角标独立。
 
 上述三个 PATCH 需携带 X-Expected-User-Id（当前用户 UUID），用于检测切换账号。成功 200，参数或头格式错误 400，未登录 401，资源不存在或无权访问 404，账号不匹配 409。重复确认已读不会重复计数。
+
+## Sprint 2 · #178 交易评分和评价
+
+沿用 /api 前缀和 JWT Cookie。所有读取均限本人或本笔交易参与者。写入必须携带 X-Expected-User-Id，值为当前账号 UUID。服务端从交易双方推导被评价人，拒绝额外字段。
+
+- `GET /users/me/reviews?page=1` 返回本人收到的评价，按 createdAt 和 id 倒序，每页 10 条。page 为 1–999999 的整数。average 按全部现存评分计算，页面显示一位小数。空结果示例为 `{"data":{"viewerId":"<uuid>","average":null,"count":0,"items":[],"page":1},"message":"ok"}`。每项包含 id、tradeId、score、comment、createdAt 和 reviewer.displayName。
+- `GET /trades/requests/:id/reviews` 仅在双方完成交易后可读，返回 viewerId、contactBlocked、mine 和 received。后两者可为 null，存在时含 id、tradeId、reviewerId、score、comment 和 createdAt。拉黑后历史可读。
+- `POST /trades/requests/:id/reviews` 提交 `{"score":5,"comment":"Cards matched the listing."}`，score 为整数 1–5，comment 选填，最长 500 字符，首尾空白去除。201 返回 id、tradeId、score、comment 和 createdAt。每人每笔交易最多一条现存评价，按共享 status=COMPLETED 校验。创建与 REVIEW_RECEIVED 通知在同一事务中完成，铃铛计入一次交易更新，链接打开对应交易。
+- `DELETE /reviews/:id` 仅原作者可删除，成功 204 无响应体。评分、文字和对应通知同时删除，允许之后重新评价。拉黑时仍可删除自己的记录。
+- 无效参数或缺少预期用户头返回 400，未登录 401，非参与方或非作者访问对应资源 404，单方确认、重复评分、拉黑期间新增或账号不符返回 409。

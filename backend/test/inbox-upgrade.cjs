@@ -38,6 +38,7 @@ module.exports = async function rehearse(env) {
     assert.equal(names[12], '20261216000100_password_reset_and_age_check');
     assert.equal(names[13], '20261216000100_trade_chat_safety');
     assert.equal(names[14], '20261216000200_issue_192_inbox');
+    assert.equal(names[15], '20261216000300_trade_ratings');
     const migrations = path.join(tmp, 'migrations');
     const schema = path.join(tmp, 'schema.prisma');
     fs.mkdirSync(migrations);
@@ -101,6 +102,7 @@ module.exports = async function rehearse(env) {
     await stage(12, 13);
     await stage(13, 14);
     await stage(14, 15);
+    await stage(15, 16);
     const old = await db.query('SELECT read_at,content FROM messages WHERE id=$1', [message]);
     assert.ok(old.rows[0].read_at);
     assert.equal(old.rows[0].content, 'Legacy');
@@ -117,7 +119,9 @@ module.exports = async function rehearse(env) {
     await db.query('DELETE FROM collections WHERE id=$1', [binder]);
     await db.query('DELETE FROM card_catalog WHERE id=$1', [card]);
     await db.query('DELETE FROM users WHERE id IN ($1,$2)', [owner, buyer]);
-    console.log('PASS #192 migration rehearsal 8 -> 12 -> 13 -> 14 -> 15 and read-state cutover');
+    console.log(
+      'PASS #192 migration rehearsal 8 -> 12 -> 13 -> 14 -> 15 -> 16 and read-state cutover',
+    );
   } finally {
     await db.end();
     fs.rmSync(tmp, { recursive: true, force: true });

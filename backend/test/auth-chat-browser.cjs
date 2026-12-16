@@ -346,6 +346,7 @@ async function main() {
       .getByText(/Waiting for the other player/)
       .first()
       .waitFor();
+    assert.equal(await buyerPage.getByRole('heading', { name: 'Trade reviews' }).count(), 0);
     await home(buyerPage, 0, 1);
     await home(ownerPage, 9, 2);
     await ownerPage.goto(url);
@@ -354,6 +355,7 @@ async function main() {
     await home(ownerPage, 8, 1);
     await home(buyerPage, 1, 0);
     await home(observerPage, 0, 1);
+    await inbox.reviews({ ownerPage, buyerPage, observerPage, web, url });
     const source = await db.item.findUniqueOrThrow({ where: { id: lot.id } });
     assert.deepEqual([source.quantity, source.tradeQuantity], [1, 0]);
     for (const page of [ownerPage, buyerPage, observerPage]) await page.close();

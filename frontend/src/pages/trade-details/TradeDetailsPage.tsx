@@ -1,3 +1,4 @@
+import { TradeReviews } from '../reviews/Reviews';
 import { TradeSafetySummary } from './TradeSafetySummary';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useLocation, useParams } from 'react-router-dom';
@@ -283,6 +284,14 @@ function Details({ id }: { id: string }) {
             </button>
           )}
         </div>
+      )}
+      {user && participant && trade.status === 'COMPLETED' && (
+        <TradeReviews
+          key={user.id}
+          viewer={user.id}
+          tradeId={trade.id}
+          name={user.id === trade.owner.id ? trade.requester.displayName : trade.owner.displayName}
+        />
       )}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <p className="break-all text-xs text-muted">

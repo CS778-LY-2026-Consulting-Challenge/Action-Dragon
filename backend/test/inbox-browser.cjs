@@ -9,6 +9,7 @@ async function shot(page, name) {
     ['small', 320, 740],
   ]) {
     await page.setViewportSize({ width, height });
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.waitForTimeout(200);
     assert(
       await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
@@ -146,4 +147,48 @@ async function inbox({ a, b, c, web, trade, history, room, db }) {
     await p.close();
   }
 }
-module.exports = { profile, pending, inbox };
+async function reviews({
+  ownerPage: author,
+  buyerPage: recipient,
+  observerPage: observer,
+  web,
+  url,
+}) {
+  const text = 'The cards matched the listing and the handover was easy.';
+  await author.goto(url);
+  const submit = author.getByRole('button', { name: 'Submit review' });
+  await submit.waitFor();
+  assert(await submit.isDisabled());
+  await author.getByRole('radio', { name: '5 stars' }).press('Space');
+  await author.getByLabel('Comment (optional)').fill(text);
+  await shot(author, 'Review-form');
+  await submit.click();
+  await author.getByText('Review submitted.').waitFor();
+  await author.reload();
+  await author.getByText(text).waitFor();
+  await recipient.goto(web + '/notifications');
+  await recipient
+    .getByRole('link', { name: /New trade review/ })
+    .first()
+    .click();
+  await recipient.waitForURL(url);
+  await recipient.getByText(text).waitFor();
+  await shot(recipient, 'Review-received');
+  await recipient.goto(web + '/profile');
+  await recipient.getByText('5.0 / 5', { exact: false }).waitFor();
+  await recipient.getByText(text).waitFor();
+  await shot(recipient, 'Reputation');
+  await observer.goto(web + '/profile');
+  await observer.getByText('No ratings yet.').waitFor();
+  assert.equal(await observer.getByText(text).count(), 0);
+  await author.getByRole('button', { name: 'Delete review' }).click();
+  await author.getByRole('button', { name: 'Confirm deletion' }).click();
+  await author.getByText('Review deleted.').waitFor();
+  await recipient.reload();
+  await recipient.getByText('No ratings yet.').waitFor();
+  assert.equal(await recipient.getByText(text).count(), 0);
+  console.log(
+    'PASS #178 completed trade, keyboard rating, review reload, notification deep link, profile average, isolation and deletion.',
+  );
+}
+module.exports = { profile, pending, inbox, reviews };

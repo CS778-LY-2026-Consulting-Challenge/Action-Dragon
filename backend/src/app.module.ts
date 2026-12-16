@@ -1,3 +1,4 @@
+import { ReviewsModule } from './modules/reviews/reviews.module';
 import { NotificationsModule } from './modules/notifications/notifications.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
@@ -48,6 +49,7 @@ import { AuthModule } from '@/modules/auth/auth.module';
     MatchingModule,
     MessagesModule,
     NotificationsModule,
+    ReviewsModule,
     TradesModule,
     UsersModule,
     VenuesModule,

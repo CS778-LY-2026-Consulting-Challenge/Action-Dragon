@@ -92,6 +92,8 @@ model User {
   reportsMade      TradeReport[] @relation("Reporter")
   reportsReceived  TradeReport[] @relation("Reported")
   messages         Message[]
+  reviewsWritten   TradeRating[]  @relation("Reviewer")
+  reviewsReceived  TradeRating[]  @relation("Reviewee")
   inbox            Notification[] @relation("Recipient")
   actions          Notification[] @relation("Actor")
 
@@ -238,6 +240,7 @@ model TradeRequest {
   lines                TradeLine[]
   reports              TradeReport[]
   messages             Message[]
+  ratings              TradeRating[]
   notifications        Notification[]
 
   @@index([requesterId, status])
@@ -297,6 +300,7 @@ enum NotificationType {
   TRADE_DECLINED
   TRADE_CANCELLED
   TRADE_COMPLETED
+  REVIEW_RECEIVED
 }
 
 model Notification {
@@ -352,4 +356,21 @@ model TradeReport {
 
   @@id([tradeId, reporterId, reason])
   @@map("trade_reports")
+}
+
+model TradeRating {
+  id         String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tradeId    String       @map("trade_id") @db.Uuid
+  reviewerId String       @map("reviewer_id") @db.Uuid
+  revieweeId String       @map("reviewee_id") @db.Uuid
+  score      Int          @db.SmallInt
+  comment    String?      @db.VarChar(500)
+  createdAt  DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+  trade      TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewer   User         @relation("Reviewer", fields: [reviewerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reviewee   User         @relation("Reviewee", fields: [revieweeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([tradeId, reviewerId])
+  @@index([revieweeId, createdAt, id])
+  @@map("trade_ratings")
 }

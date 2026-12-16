@@ -1051,4 +1051,143 @@ describe('/api/trades/requests', () => {
       }),
     ).toMatchObject({ quantity: 2 });
   });
+  describe('trade reviews', () => {
+    const http = (
+      method: 'get' | 'post' | 'delete',
+      path: string,
+      actor: string,
+      expected = actor,
+    ) => {
+      const call = request(app.getHttpServer())[method]('/api/' + path);
+      if (actor) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }));
+      if (expected) call.set('X-Expected-User-Id', expected);
+      return call;
+    };
+    const route = (id: string) => 'trades/requests/' + id + '/reviews';
+    const submit = (id: string, actor: string, score: number) =>
+      http('post', route(id), actor).send({ score });
+    const summary = async () =>
+      (await http('get', 'users/me/reviews', ownerId).expect(200)).body.data;
+    async function complete() {
+      const id = await pending((await item()).id);
+      await patch(id, 'ACCEPTED', ownerId).expect(200);
+      await patch(id, 'COMPLETED', requesterId).expect(200);
+      await submit(id, requesterId, 4).expect(409);
+      await patch(id, 'COMPLETED', ownerId).expect(200);
+      return id;
+    }
+    it('requires a session and both confirmations, validates input and rejects other accounts', async () => {
+      const id = await pending((await item()).id);
+      await submit(id, '', 5).expect(401);
+      await submit(id, requesterId, 5).expect(409);
+      await submit(id, otherRequesterId, 5).expect(404);
+      await http('get', route(id), otherRequesterId).expect(404);
+      await http('post', route(id), requesterId, ownerId).send({ score: 3 }).expect(409);
+      await http('post', route(id), requesterId, '').send({ score: 3 }).expect(400);
+      for (const body of [
+        { score: 0 },
+        { score: 6 },
+        { score: 2.5 },
+        { score: '4' },
+        { score: 3, comment: '  ' },
+        { score: 4, comment: 'x'.repeat(501) },
+        { score: 5, revieweeId: ownerId },
+      ]) {
+        await http('post', route(id), requesterId).send(body).expect(400);
+      }
+      await patch(id, 'DECLINED', ownerId).expect(200);
+      await submit(id, requesterId, 4).expect(409);
+    });
+    it('deduplicates simultaneous ratings and updates the average when the author deletes', async () => {
+      const first = await complete(),
+        second = await complete();
+      expect(await summary()).toMatchObject({ average: null, count: 0 });
+      const responses = await Promise.all([
+        submit(first, requesterId, 5),
+        submit(first, requesterId, 5),
+      ]);
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+      const id = responses.find((r) => r.status === 201)!.body.data.id;
+      const where = {
+        tradeRequestId: first,
+        type: 'REVIEW_RECEIVED' as const,
+        recipientId: ownerId,
+      };
+      expect(await db.notification.count({ where })).toBe(1);
+      const row = (
+        await http('post', route(second), requesterId)
+          .send({ score: 2, comment: '  Good trade!  ' })
+          .expect(201)
+      ).body.data;
+      expect(row.comment).toBe('Good trade!');
+      await submit(first, ownerId, 4).expect(201);
+      expect(await summary()).toMatchObject({ average: 3.5, count: 2 });
+      expect((await http('get', route(first), ownerId).expect(200)).body.data).toMatchObject({
+        mine: { score: 4 },
+        received: { score: 5 },
+      });
+      await http('delete', 'reviews/' + id, otherRequesterId).expect(404);
+      await http('delete', 'reviews/' + id, ownerId).expect(404);
+      await http('delete', 'reviews/' + id.toUpperCase(), requesterId).expect(204);
+      expect(await db.notification.count({ where })).toBe(0);
+      expect(await summary()).toMatchObject({ average: 2, count: 1 });
+      await http('delete', 'reviews/' + id, requesterId).expect(404);
+      await http('delete', 'reviews/' + row.id, requesterId).expect(204);
+      expect(await summary()).toMatchObject({ average: null, count: 0 });
+    }, 20000);
+    it('paginates received reviews without changing the overall average', async () => {
+      const rows = [];
+      for (let n = 0; n < 11; n++) {
+        const lot = await item();
+        const now = new Date();
+        const trade = await db.tradeRequest.create({
+          data: {
+            createdAt: now,
+            requesterCompletedAt: now,
+            ownerCompletedAt: now,
+            itemId: lot.id,
+            ownerId,
+            requesterId,
+            status: 'COMPLETED',
+            respondedAt: now,
+            completedAt: now,
+          },
+        });
+        rows.push({
+          tradeId: trade.id,
+          reviewerId: requesterId,
+          revieweeId: ownerId,
+          score: n === 10 ? 1 : 5,
+        });
+      }
+      await db.tradeRating.createMany({ data: rows });
+      const first = await summary();
+      const second = (await http('get', 'users/me/reviews?page=2', ownerId).expect(200)).body.data;
+      expect(first.items).toHaveLength(10);
+      expect(second.items).toHaveLength(1);
+      expect(first.average).toBeCloseTo(51 / 11);
+      expect(second.average).toBe(first.average);
+      expect(new Set([...first.items, ...second.items].map((r) => r.id)).size).toBe(11);
+      await http('get', 'users/me/reviews?page=0', ownerId).expect(400);
+      await db.tradeRating.deleteMany({
+        where: { revieweeId: ownerId, tradeId: { in: rows.map((r) => r.tradeId) } },
+      });
+    });
+    it('prevents new reviews during a block but permits author deletion', async () => {
+      const id = await complete();
+      const row = (await submit(id, requesterId, 3).expect(201)).body.data;
+      const pair = { blockerId: ownerId, blockedId: requesterId };
+      await db.playerBlock.create({ data: pair });
+      try {
+        await submit(id, ownerId, 1).expect(409);
+        await http('delete', 'reviews/' + row.id, requesterId).expect(204);
+        await submit(id, requesterId, 5).expect(409);
+        expect(
+          await db.notification.count({ where: { tradeRequestId: id, type: 'REVIEW_RECEIVED' } }),
+        ).toBe(0);
+      } finally {
+        await db.playerBlock.deleteMany({ where: pair });
+      }
+    });
+  });
 });
