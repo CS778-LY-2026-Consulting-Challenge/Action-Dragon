@@ -50,9 +50,9 @@
 | Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹      | direction? (incoming/outgoing), status?, cursor?, limit?                        | 200 Page<Trade>                                                    |
 | Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId} 或 {items: [{itemId, quantity}]}                                       | 201 Trade，状态 PENDING、venue=null                                |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方 | 已实现¹      | Trade UUID                                                                      | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
-| Huanyu | `POST /trades/requests/:id/reports` | 交易双方 | 已实现 | {reason} | 201，同一人在同笔交易重复提交相同原因只记录一次 |
-| Huanyu | `PUT /trades/requests/:id/block` | 交易双方 | 已实现 | 无 | 200，屏蔽交易对方，返回当前屏蔽状态 |
-| Huanyu | `DELETE /trades/requests/:id/block` | 交易双方 | 已实现 | 无 | 200，仅解除本人设置的屏蔽 |
+| Huanyu         | `POST /trades/requests/:id/reports`  | 交易双方 | 已实现       | {reason}                                                                        | 201，同一人在同笔交易重复提交相同原因只记录一次                    |
+| Huanyu         | `PUT /trades/requests/:id/block`     | 交易双方 | 已实现       | 无                                                                              | 200，屏蔽交易对方，返回当前屏蔽状态                                |
+| Huanyu         | `DELETE /trades/requests/:id/block`  | 交易双方 | 已实现       | 无                                                                              | 200，仅解除本人设置的屏蔽                                          |
 | Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹      | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
 | Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方 | 已实现¹      | before?, limit?                                                                 | 200 Page<Message>，页内正序                                        |
