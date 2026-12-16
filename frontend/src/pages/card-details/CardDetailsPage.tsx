@@ -15,6 +15,7 @@ import {
   printingShort,
   releaseDate,
   setLabel,
+  usd,
 } from './printings';
 import { useCardPrintings } from './useCardPrintings';
 
@@ -238,13 +239,37 @@ function CardDetails({ oracleId }: { oracleId: string }) {
             <Fact label="Set">
               {setLabel(selected)} ({selected.setCode.toUpperCase()})
             </Fact>
+
             <Fact label="Collector number">#{selected.collectorNumber}</Fact>
+
             {selected.rarity && <Fact label="Rarity">{capitalise(selected.rarity)}</Fact>}
             {releaseDate(selected.releasedAt) && (
               <Fact label="Released">{releaseDate(selected.releasedAt)}</Fact>
             )}
             {selected.finishes && selected.finishes.length > 0 && (
               <Fact label="Finishes">{selected.finishes.map(finishName).join(', ')}</Fact>
+            )}
+
+            {(usd(selected.priceUsd) || usd(selected.priceUsdFoil)) && (
+              <Fact label="Market price">
+                <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
+                  {usd(selected.priceUsd) && (
+                    <span>
+                      {usd(selected.priceUsd)} <span className="text-subtle">Non-foil</span>
+                    </span>
+                  )}
+                  {usd(selected.priceUsdFoil) && (
+                    <span>
+                      {usd(selected.priceUsdFoil)} <span className="text-subtle">Foil</span>
+                    </span>
+                  )}
+                </div>
+                {selected.priceUpdatedAt && (
+                  <p className="mt-0.5 text-xs text-subtle">
+                    USD · updated {new Date(selected.priceUpdatedAt).toLocaleDateString()}
+                  </p>
+                )}
+              </Fact>
             )}
           </dl>
 

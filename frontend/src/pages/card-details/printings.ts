@@ -36,3 +36,12 @@ export function releaseDate(value: string | null | undefined) {
 }
 
 export const capitalise = (value: string) => value.charAt(0).toUpperCase() + value.slice(1);
+
+const usdFormat = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+
+/** "1.55" -> "$1.55". Returns null when there is no usable price. */
+export function usd(value: string | number | null | undefined): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const n = Number(value);
+  return Number.isFinite(n) ? usdFormat.format(n) : null;
+}
