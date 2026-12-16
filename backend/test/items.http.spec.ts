@@ -61,6 +61,7 @@ describe('/api/items', () => {
 
   const list = (userId?: string, query: Record<string, string | number> = {}) =>
     as(server().get('/api/items').query(query), userId);
+  const getOne = (id: string, userId?: string) => as(server().get('/api/items/' + id), userId);
   const create = (body: object, userId?: string) =>
     as(server().post('/api/items'), userId).send(body);
   const update = (id: string, body: object, userId?: string) =>
@@ -381,6 +382,21 @@ describe('/api/items', () => {
     await update(randomUUID(), { quantity: 2 }, ownerId).expect(404);
     await update('not-a-uuid', { quantity: 2 }, ownerId).expect(400);
     await remove('not-a-uuid', ownerId).expect(400);
+  });
+
+  it('reads one of the player’s own rows and hides any other', async () => {
+    const { id } = (await create({ cardId: boltId, quantity: 2 }, ownerId).expect(201)).body
+      .data as ItemBody;
+    const own = await getOne(id, ownerId).expect(200);
+    expect(own.body.data).toMatchObject({ id, quantity: 2, card: { name: 'Items test bolt' } });
+    // Someone else's row, a missing one and an archived one all look the same.
+    // 别人的、不存在的、已归档的，看起来都一样。
+    await getOne(id, otherId).expect(404);
+    await getOne(randomUUID(), ownerId).expect(404);
+    await remove(id, ownerId).expect(204);
+    await getOne(id, ownerId).expect(404);
+    await getOne('not-a-uuid', ownerId).expect(400);
+    await getOne(id).expect(401);
   });
 
   it('refuses to turn a row into a printing the player already holds', async () => {
