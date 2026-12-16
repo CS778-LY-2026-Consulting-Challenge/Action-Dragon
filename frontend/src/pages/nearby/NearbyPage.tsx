@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api/client';
+import { getLocation } from '../../api/profile';
 import {
   listMatches,
   requestTrade,
@@ -44,6 +45,9 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
   const [page, setPage] = useState<Page<Match>>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  // Set on 403: which setting stops matching. 'unknown' until Profile settings load.
+  // 403 时记下是哪个设置挡住了匹配；查到之前是 'unknown'。
+  const [blocked, setBlocked] = useState<'area' | 'sharing' | 'unknown' | null>(null);
 
   const [selected, setSelected] = useState<RequestedLot[]>([]);
   const [sent, setSent] = useState<Record<string, string>>({});
@@ -99,6 +103,16 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
               : 'Could not load nearby matches.',
         );
         setLoading(false);
+        if (e instanceof ApiError && e.status === 403) {
+          setBlocked('unknown');
+          getLocation(controller.signal).then(
+            (settings) => {
+              if (!controller.signal.aborted) setBlocked(settings.areaId ? 'sharing' : 'area');
+            },
+            // keep the server's message if the setting can't be read.
+            () => {},
+          );
+        }
       },
     );
     return () => controller.abort();
@@ -293,8 +307,24 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
         </form>
       )}
       {failure}
-      {loading && <p role="status">Loading matches…</p>}
-      {error && <p role="alert">{error}</p>}
+      {loading && <p role="status">Loading matches...</p>}
+      {error && (
+        <p role="alert">
+          {blocked === 'area'
+            ? 'Choose your area on Profile to see nearby matches.'
+            : blocked === 'sharing'
+              ? 'Turn on location sharing on Profile to see nearby matches.'
+              : error}
+          {blocked && (
+            <>
+              {' '}
+              <Link to="/profile" className="font-semibold text-violet-bright hover:underline">
+                Go to Profile
+              </Link>
+            </>
+          )}
+        </p>
+      )}
       {!loading && !error && !matches?.length && !page?.nextCursor && (
         <p>
           {wishlistItemId
@@ -302,7 +332,7 @@ function Matches({ userId, wishlistItemId }: { userId: string; wishlistItemId: s
             : 'No cards from your wishlist are available within 25 km.'}
         </p>
       )}
-      {!loading && (error || page?.nextCursor) && (
+      {!loading && ((error && !blocked) || page?.nextCursor) && (
         <button
           className="button button-secondary"
           onClick={() => {
