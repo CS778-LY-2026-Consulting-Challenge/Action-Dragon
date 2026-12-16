@@ -214,7 +214,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
     setSaved(false);
     setError(null);
     try {
-      // Same check as save(): the location response has no user id;
+      // Same check as save(): the location response has no user id.
       // 和 save() 一样先确认身份：位置接口的返回里没有用户 id。
       const session = await getSession(signal);
       if (signal.aborted) return;
