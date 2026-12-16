@@ -1,3 +1,4 @@
+import { useActivity } from '../../activity/Activity';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { CardThumb } from '../../components/CardThumb';
@@ -118,7 +119,9 @@ function Stat({
   );
 }
 
-function Overview({ data }: { data: Dashboard }) {
+function Overview({ data, live = false }: { data: Dashboard; live?: boolean }) {
+  const { data: activity, stale } = useActivity();
+  const current = live && activity?.viewerId === data.user.id ? activity : undefined;
   return (
     <>
       <Welcome user={data.user} />
@@ -131,11 +134,31 @@ function Overview({ data }: { data: Dashboard }) {
         />
         <Stat
           label="Open Trades"
-          value={data.openRequests}
+          value={current?.openRequests ?? data.openRequests}
           icon="refresh"
           color="text-emerald-300"
         />
       </dl>
+      {live && (
+        <div className="grid grid-cols-2 gap-3 sm:gap-4">
+          <Link
+            to="/trades?direction=incoming&status=PENDING"
+            className="glass-panel rounded-[20px] p-4 hover:bg-white/5 sm:p-6"
+          >
+            <span className="block text-sm text-muted">Pending Requests</span>
+            <strong className="text-2xl text-amber-200">
+              {current?.incomingPendingRequests ?? '—'}
+            </strong>
+          </Link>
+          <Link to="/chats" className="glass-panel rounded-[20px] p-4 hover:bg-white/5 sm:p-6">
+            <span className="block text-sm text-muted">Unread Messages</span>
+            <strong className="text-2xl text-violet-bright">
+              {current?.unreadMessages ?? '—'}
+            </strong>
+          </Link>
+        </div>
+      )}
+      {live && stale && <p role="status">Activity counts may be out of date.</p>}
       <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,0.8fr)_minmax(0,1.2fr)]">
         <QuickActions />
         <section aria-labelledby="home-recent" className={panel}>
@@ -191,7 +214,7 @@ function LiveHome() {
   if (result.state === 'ready')
     return (
       <>
-        <Overview data={result.data} />
+        <Overview data={result.data} live />
         {refreshed && <Toast title="Dashboard refreshed" onClose={dismiss} />}
       </>
     );

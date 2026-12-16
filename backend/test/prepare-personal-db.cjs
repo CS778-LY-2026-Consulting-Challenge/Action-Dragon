@@ -14,6 +14,7 @@ async function prepare() {
   if (
     !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
     !['postgresql:', 'postgres:'].includes(url.protocol) ||
+    [...url.searchParams].some(([k, v]) => k !== 'schema' || v !== 'public') ||
     url.pathname !== '/action_dragon'
   )
     throw Error('Configure the local action_dragon connection first');
@@ -34,11 +35,13 @@ async function prepare() {
   const env = {
     ...process.env,
     NODE_ENV: 'test',
+    JWT_SECRET: randomBytes(32).toString('hex'),
     DATABASE_URL: url.href,
     BRUNO_LOGIN_EMAIL: 'test10@example.invalid',
     BRUNO_LOGIN_PASSWORD: loginPassword,
   };
   console.log('New local test database:', name);
+  if (env.AD_VERIFY_192 === '1') await require('./inbox-upgrade.cjs')(env);
   const migration = spawnSync(
     process.execPath,
     [require.resolve('prisma/build/index.js'), 'migrate', 'deploy'],

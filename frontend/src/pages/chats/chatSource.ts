@@ -31,7 +31,7 @@ export const liveChat: ChatSource = {
     return request('/trades/requests?' + query, { signal });
   },
   history: (id, before, signal) =>
-    getChatHistory(id, { before: before ?? undefined, limit: 30 }, signal),
+    getChatHistory(id, { before: before ?? undefined, limit: 30, includeReadState: true }, signal),
   send: sendMessage,
 };
 

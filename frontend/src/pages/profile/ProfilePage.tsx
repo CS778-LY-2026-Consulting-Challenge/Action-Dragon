@@ -360,7 +360,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
               </div>
             ) : !settings ? (
               <p role="status" className="mt-4 text-muted">
-                Loading location settings…Action-Dragon/frontend/src/pages/profile/ProfilePage.tsx
+                Loading location settings…
               </p>
             ) : (
               <>

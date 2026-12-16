@@ -186,3 +186,16 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 - `PATCH /items/:id` 只改传入的字段；language、purchasePrice、currency 传 null 表示清空，购入价与币种按修改后的结果成对校验。只降低 quantity 时 tradeQuantity 随之降到 quantity。空 body 返回 400；非本人、已归档或卡牌不存在返回 404；改成本人已有的同一印次、存在已接受交易时修改 cardId/finish/condition/language、或 tradeQuantity 低于已接受交易数，均返回 409。与 trades 接受请求使用同一行锁（FOR NO KEY UPDATE）。
 - `DELETE /items/:id` 归档并返回 204；存在已接受交易时返回 409。待处理请求保留，itemUnavailable 为 true，再接受返回 409。归档后可再次添加同一印次。
 - 登录已接入数据库用户（Google 与邮箱验证码注册）。[本轮集成报告](integration-report.md)覆盖浏览器密码登录，未验证真实 Google 身份提供方。
+
+## Sprint 2 · #192 消息与通知
+
+以下路径均以 `/api` 为前缀，使用现有 JWT Cookie 和 `{"data":...,"message":"ok"}`。仅返回当前账号的数据。完整字段见 [Inbox](issue-192-inbox.md)。
+
+- `GET /dashboard/summary` 保留 openRequests（双方 PENDING 和 ACCEPTED），新增 incomingPendingRequests、outgoingPendingRequests、unreadMessages、unreadTradeEvents。
+- `GET /dashboard/activity?tradeIds=<uuid>,<uuid>` 返回上述五项计数、viewerId 和 conversations。可省略 tradeIds，最多 50 个不同 UUID，忽略非参与会话。示例会话 `{"tradeRequestId":"<uuid>","unreadCount":0,"firstUnreadMessageId":null}`。
+- `GET /trades/requests/:id/messages` 保留 before 和 limit。includeReadState=true 增加 unread，unreadOnly=true 只查本人收到的未读消息并包含 unread。GET 不更新已读时间。
+- `PATCH /trades/requests/:id/messages/read` 提交 `{"messageIds":["<uuid>"]}`，同一交易中对方发送的 1–100 个不同 ID，整批校验，返回 `{"tradeRequestId":"<uuid>","updatedCount":1}`。同步标记对应消息通知。
+- `GET /notifications` 支持 unreadOnly、cursor、limit（默认 20，上限 100），返回 viewerId、items、nextCursor、unreadTotal 和 unreadTradeEvents。每项含 id、type、tradeRequestId、messageId、createdAt、readAt、actor.displayName 和 tradeRequest.cardName。游标必须沿用原过滤条件。
+- `PATCH /notifications/:id/read` 和 `PATCH /notifications/read-all` 提交 `{}`，分别返回 `{"id":"<uuid>","readAt":"<ISO timestamp>"}` 和 `{"updatedCount":1}`。通知已读不改变正文或交易状态。铃铛只计交易事件，消息角标独立。
+
+上述三个 PATCH 需携带 X-Expected-User-Id（当前用户 UUID），用于检测切换账号。成功 200，参数或头格式错误 400，未登录 401，资源不存在或无权访问 404，账号不匹配 409。重复确认已读不会重复计数。

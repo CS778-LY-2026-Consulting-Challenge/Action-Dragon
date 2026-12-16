@@ -1,3 +1,4 @@
+import { NotificationsPage } from '../activity/NotificationsPage';
 import { Routes, Route, Link } from 'react-router-dom';
 import { AppShell } from '../layouts/AppShell';
 import { HomePage } from '../pages/home/HomePage';
@@ -33,6 +34,7 @@ export function AppRoutes() {
         <Route path="/trades/:id/chat" element={<ChatPage />} />
         {/* Signed-out visitors are sent to /login?next=… and brought back afterwards. */}
         <Route element={<RequireAuth />}>
+          <Route path="/notifications" element={<NotificationsPage />} />
           <Route path="/profile" element={<ProfilePage />} />
           <Route path="/collection" element={<CollectionPage />} />
           <Route path="/import" element={<ImportPage />} />

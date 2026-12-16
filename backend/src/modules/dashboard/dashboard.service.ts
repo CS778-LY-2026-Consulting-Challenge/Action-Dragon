@@ -1,3 +1,5 @@
+import { counts, conversations } from './activity';
+import { requireViewer } from '../notifications/viewer';
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { PrismaService } from '@/prisma/prisma.service';
 
@@ -5,9 +7,31 @@ import { PrismaService } from '@/prisma/prisma.service';
 export class DashboardService {
   constructor(private readonly db: PrismaService) {}
 
+  activity(viewerId: string, ids: string[]) {
+    return this.db.$transaction(
+      async (tx) => {
+        await requireViewer(tx, viewerId);
+        const [activity] = await counts(tx, viewerId);
+        const openRequests = await tx.tradeRequest.count({
+          where: {
+            OR: [{ requesterId: viewerId }, { ownerId: viewerId }],
+            status: { in: ['PENDING', 'ACCEPTED'] },
+          },
+        });
+        return {
+          viewerId,
+          ...activity,
+          openRequests,
+          conversations: await conversations(tx, viewerId, ids),
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
   async summary(userId: string) {
     const active = { archivedAt: null, collection: { userId, archivedAt: null } };
-    const [user, totals, recent, openRequests] = await this.db.$transaction(
+    const [user, totals, recent, openRequests, activity] = await this.db.$transaction(
       [
         this.db.user.findUnique({
           where: { id: userId },
@@ -31,6 +55,7 @@ export class DashboardService {
             status: { in: ['PENDING', 'ACCEPTED'] },
           },
         }),
+        counts(this.db, userId),
       ],
       { isolationLevel: 'RepeatableRead' },
     );
@@ -44,6 +69,7 @@ export class DashboardService {
         imageUrl: card.imageUrl,
       })),
       openRequests,
+      ...activity[0],
     };
   }
 }

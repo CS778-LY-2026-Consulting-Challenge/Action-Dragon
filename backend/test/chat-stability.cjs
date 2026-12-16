@@ -120,7 +120,10 @@ module.exports = async function checkChatStability({ a, b, c, web, tradeId, item
   page.on('request', observe);
   await delay(3400);
   page.off('request', observe);
-  assert.equal(afterLogout.length, 0);
+  assert.deepEqual(
+    afterLogout.map((url) => new URL(url).pathname),
+    [],
+  );
   console.log(
     'PASS steady poll: one identity check; offline catch-up and literal HTML; slow request cancelled on room switch; empty new room; logout cleared timers and API traffic.',
   );

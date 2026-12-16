@@ -1,3 +1,4 @@
+import { changed } from '../activity/client';
 import { request } from './client';
 import type { Finish, Condition } from './items';
 import type { Page } from '../types/api';
@@ -88,6 +89,9 @@ export function updateTrade(id: string, change: TradeUpdate) {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(change),
+  }).then((trade) => {
+    changed();
+    return trade;
   });
 }
 
@@ -116,6 +120,9 @@ export function requestTrade(items: RequestedLot[] | string) {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(typeof items === 'string' ? { itemId: items } : { items }),
+  }).then((trade) => {
+    changed();
+    return trade;
   });
 }
 

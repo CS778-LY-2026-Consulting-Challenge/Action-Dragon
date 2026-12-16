@@ -88,6 +88,8 @@ model User {
   sentRequests     TradeRequest[] @relation("Requester")
   receivedRequests TradeRequest[] @relation("Owner")
   messages         Message[]
+  inbox            Notification[] @relation("Recipient")
+  actions          Notification[] @relation("Actor")
 
   @@index([areaId, locationOptIn])
   @@map("users")
@@ -231,6 +233,7 @@ model TradeRequest {
   venue                Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                TradeLine[]
   messages             Message[]
+  notifications        Notification[]
 
   @@index([requesterId, status])
   @@index([ownerId, status])
@@ -267,6 +270,8 @@ model TradeLine {
 }
 
 model Message {
+  readAt         DateTime?    @map("read_at") @db.Timestamptz(3)
+  notifications  Notification[]
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tradeRequestId String       @map("trade_request_id") @db.Uuid
   senderId       String       @map("sender_id") @db.Uuid
@@ -278,4 +283,36 @@ model Message {
   @@index([tradeRequestId, createdAt, id])
   @@index([senderId])
   @@map("messages")
+}
+
+enum NotificationType {
+  MESSAGE_RECEIVED
+  TRADE_REQUESTED
+  TRADE_ACCEPTED
+  TRADE_DECLINED
+  TRADE_CANCELLED
+  TRADE_COMPLETED
+}
+
+model Notification {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientId    String           @map("recipient_id") @db.Uuid
+  actorId        String           @map("actor_id") @db.Uuid
+  tradeRequestId String           @map("trade_request_id") @db.Uuid
+  messageId      String?          @map("message_id") @db.Uuid
+  type           NotificationType
+  eventKey       String           @map("event_key")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt         DateTime?        @map("read_at") @db.Timestamptz(3)
+  recipient      User             @relation("Recipient", fields: [recipientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  actor          User             @relation("Actor", fields: [actorId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tradeRequest   TradeRequest     @relation(fields: [tradeRequestId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  message        Message?         @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([recipientId, eventKey])
+  @@index([recipientId, createdAt, id])
+  @@index([recipientId, readAt, type])
+  @@index([messageId])
+  @@index([tradeRequestId])
+  @@map("notifications")
 }

@@ -1,0 +1,23 @@
+meta {
+  name: activity
+  type: http
+  seq: 86.2
+}
+
+get {
+  url: {{baseUrl}}/dashboard/activity
+  body: none
+  auth: none
+}
+
+tests {
+  test("Authenticated activity", function () {
+    expect(res.getStatus()).to.equal(200);
+    const data = res.getBody().data;
+    expect(data.viewerId).to.match(/^[0-9a-f-]{36}$/i);
+    expect(data.conversations).to.be.an('array');
+    expect(data.incomingPendingRequests).to.be.at.least(0);
+    expect(data.unreadMessages).to.be.at.least(0);
+    expect(data.unreadTradeEvents).to.be.at.least(0);
+  });
+}
