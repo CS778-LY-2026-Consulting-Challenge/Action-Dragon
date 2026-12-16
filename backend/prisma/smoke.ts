@@ -118,7 +118,18 @@ const tables = {
     'printing_revision',
     'revised_printing_confirmed',
   ],
-  messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at'],
+  messages: ['id', 'trade_request_id', 'sender_id', 'content', 'created_at', 'read_at'],
+  notifications: [
+    'id',
+    'recipient_id',
+    'actor_id',
+    'trade_request_id',
+    'message_id',
+    'type',
+    'event_key',
+    'created_at',
+    'read_at',
+  ],
   player_blocks: ['blocker_id', 'blocked_id', 'created_at'],
   trade_reports: ['trade_id', 'reporter_id', 'reported_id', 'reason', 'created_at'],
 } as const;
@@ -135,9 +146,9 @@ async function inventory(db: PrismaClient) {
   const constraints = await db.$queryRaw<
     { kind: string; count: number }[]
   >`SELECT c.contype::text AS kind,count(*)::int AS count FROM pg_constraint c JOIN pg_class t ON t.oid=c.conrelid WHERE t.relnamespace='public'::regnamespace AND t.relname=ANY(${Object.keys(tables)}::text[]) GROUP BY 1 ORDER BY 1`;
-  assert.equal(constraints.find((c) => c.kind === 'f')?.count, 20);
-  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 13);
-  assert.equal(constraints.find((c) => c.kind === 'c')?.count, 13);
+  assert.equal(constraints.find((c) => c.kind === 'f')?.count, 24);
+  assert.equal(constraints.find((c) => c.kind === 'p')?.count, 14);
+  assert.equal(constraints.find((c) => c.kind === 'c')?.count, 15);
   const partial = await db.$queryRaw<
     { name: string }[]
   >`SELECT indexrelid::regclass::text AS name FROM pg_index WHERE indpred IS NOT NULL AND indisunique AND indrelid IN ('wishlist_items'::regclass,'trade_requests'::regclass,'items'::regclass) ORDER BY 1`;
