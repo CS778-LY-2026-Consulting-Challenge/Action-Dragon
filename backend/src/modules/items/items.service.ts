@@ -368,10 +368,21 @@ export class ItemsService {
     });
     if (active) return active.id;
 
-    const created = await this.db.collection.create({
-      data: { userId, name: DEFAULT_COLLECTION_NAME },
-      select: { id: true },
-    });
-    return created.id;
+    try {
+      const created = await this.db.collection.create({
+        data: { userId, name: DEFAULT_COLLECTION_NAME },
+        select: { id: true },
+      });
+      return created.id;
+    } catch (e) {
+      if (!(e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')) throw e;
+      const winner = await this.db.collection.findFirst({
+        where: { userId, archivedAt: null },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      });
+      if (winner) return winner.id;
+      throw new ConflictException('Your default collection is archived');
+    }
   }
 }
