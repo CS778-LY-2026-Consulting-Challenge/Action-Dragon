@@ -1,4 +1,16 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
+import { ReportPlayerDto } from './dto/report-player.dto';
 import { Auth } from '@/common/decorators/auth.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { CreateTradeRequestDto } from './dto/create-trade-request.dto';
@@ -33,5 +45,24 @@ export class TradesController {
   @Post()
   create(@CurrentUser('userId') userId: string, @Body() dto: CreateTradeRequestDto) {
     return this.trades.create(userId, dto);
+  }
+
+  @Post(':id/reports')
+  report(
+    @CurrentUser('userId') userId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: ReportPlayerDto,
+  ) {
+    return this.trades.report(userId, id, dto.reason);
+  }
+
+  @Put(':id/block')
+  block(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.trades.setBlocked(userId, id, true);
+  }
+
+  @Delete(':id/block')
+  unblock(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.trades.setBlocked(userId, id, false);
   }
 }

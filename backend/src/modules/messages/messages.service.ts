@@ -4,6 +4,7 @@ import { checkSendStatus } from './message-policy';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
 import { HistoryDto } from './history.dto';
+import { requirePlayerContact } from '../trades/player-safety';
 
 @Injectable()
 export class MessagesService {
@@ -12,14 +13,15 @@ export class MessagesService {
     return this.db.$transaction(
       async (tx) => {
         // A status update must wait until this message commits. Concurrent readers may share the lock.
-        const [trade] = await tx.$queryRaw<{ status: TradeStatus }[]>`
-        SELECT status::text AS status FROM trade_requests
+        const [trade] = await tx.$queryRaw<{ status: TradeStatus; partner: string }[]>`
+        SELECT status::text AS status, CASE WHEN requester_id=${userId}::uuid THEN owner_id ELSE requester_id END AS partner FROM trade_requests
         WHERE id = ${tradeRequestId}::uuid
           AND (${userId}::uuid IN (requester_id, owner_id))
         FOR SHARE
       `;
         if (!trade) throw new NotFoundException('Trade request not found');
         checkSendStatus(trade.status);
+        await requirePlayerContact(tx, userId, trade.partner);
         return tx.message.create({
           data: { tradeRequestId, senderId: userId, content },
           select: {

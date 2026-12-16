@@ -4,7 +4,12 @@ import type { Page } from '../../types/api';
 import type { Message, PublicUser } from '../../types/personal';
 
 export type TradeStatus = 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'COMPLETED' | 'CANCELLED';
+export interface PlayerSafety {
+  blockedByYou: boolean;
+  contactBlocked: boolean;
+}
 export interface ChatTrade {
+  safety?: PlayerSafety;
   id: string;
   requester: PublicUser;
   owner: PublicUser;
