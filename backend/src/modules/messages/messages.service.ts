@@ -6,6 +6,7 @@ import { checkSendStatus } from './message-policy';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
 import { HistoryDto } from './history.dto';
+import { requirePlayerContact } from '../trades/player-safety';
 
 @Injectable()
 export class MessagesService {
@@ -24,6 +25,7 @@ export class MessagesService {
       `;
         if (!trade) throw new NotFoundException('Trade request not found');
         checkSendStatus(trade.status);
+        await requirePlayerContact(tx, userId, otherParty(trade, userId));
         const message = await tx.message.create({
           data: { tradeRequestId, senderId: userId, content },
           select: {

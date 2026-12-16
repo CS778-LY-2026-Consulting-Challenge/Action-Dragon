@@ -36,7 +36,8 @@ module.exports = async function rehearse(env) {
     assert.equal(names[7], '20261208000200_trade_card_snapshot');
     assert.equal(names[11], '20261215000300_trade_printing_review');
     assert.equal(names[12], '20261216000100_password_reset_and_age_check');
-    assert.equal(names[13], '20261216000200_issue_192_inbox');
+    assert.equal(names[13], '20261216000100_trade_chat_safety');
+    assert.equal(names[14], '20261216000200_issue_192_inbox');
     const migrations = path.join(tmp, 'migrations');
     const schema = path.join(tmp, 'schema.prisma');
     fs.mkdirSync(migrations);
@@ -99,6 +100,7 @@ module.exports = async function rehearse(env) {
     assert.deepEqual(lines.rows, [{ printing_revision: 0, owner_reviewed_revision: 0 }]);
     await stage(12, 13);
     await stage(13, 14);
+    await stage(14, 15);
     const old = await db.query('SELECT read_at,content FROM messages WHERE id=$1', [message]);
     assert.ok(old.rows[0].read_at);
     assert.equal(old.rows[0].content, 'Legacy');
@@ -115,7 +117,7 @@ module.exports = async function rehearse(env) {
     await db.query('DELETE FROM collections WHERE id=$1', [binder]);
     await db.query('DELETE FROM card_catalog WHERE id=$1', [card]);
     await db.query('DELETE FROM users WHERE id IN ($1,$2)', [owner, buyer]);
-    console.log('PASS #192 migration rehearsal 8 -> 12 -> 13 -> 14 and read-state cutover');
+    console.log('PASS #192 migration rehearsal 8 -> 12 -> 13 -> 14 -> 15 and read-state cutover');
   } finally {
     await db.end();
     fs.rmSync(tmp, { recursive: true, force: true });

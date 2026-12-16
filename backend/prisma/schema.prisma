@@ -87,6 +87,10 @@ model User {
   wishlistItems    WishlistItem[]
   sentRequests     TradeRequest[] @relation("Requester")
   receivedRequests TradeRequest[] @relation("Owner")
+  blocksMade       PlayerBlock[] @relation("Blocker")
+  blocksReceived   PlayerBlock[] @relation("Blocked")
+  reportsMade      TradeReport[] @relation("Reporter")
+  reportsReceived  TradeReport[] @relation("Reported")
   messages         Message[]
   inbox            Notification[] @relation("Recipient")
   actions          Notification[] @relation("Actor")
@@ -232,6 +236,7 @@ model TradeRequest {
   item                 Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   venue                Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                TradeLine[]
+  reports              TradeReport[]
   messages             Message[]
   notifications        Notification[]
 
@@ -315,4 +320,36 @@ model Notification {
   @@index([messageId])
   @@index([tradeRequestId])
   @@map("notifications")
+}
+
+model PlayerBlock {
+  blockerId String @map("blocker_id") @db.Uuid
+  blockedId String @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([blockerId, blockedId])
+  @@map("player_blocks")
+}
+
+enum ReportReason {
+  HARASSMENT
+  SUSPECTED_SCAM
+  MISREPRESENTED_CARD
+  INAPPROPRIATE_CONTENT
+}
+
+model TradeReport {
+  tradeId String @map("trade_id") @db.Uuid
+  reporterId String @map("reporter_id") @db.Uuid
+  reportedId String @map("reported_id") @db.Uuid
+  reason ReportReason
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  trade TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reporter User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reported User @relation("Reported", fields: [reportedId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tradeId, reporterId, reason])
+  @@map("trade_reports")
 }

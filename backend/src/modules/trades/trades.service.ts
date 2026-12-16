@@ -12,6 +12,8 @@ import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
 import { assertRequestedCard, transferTradeItems } from './transfer-trade-copy';
 import { offerReviewKey } from './offer-review';
+import { lockPlayerPair, playerSafety, requirePlayerContact } from './player-safety';
+import type { ReportReason } from '@prisma/client';
 
 import type { CreateTradeRequestDto, RequestedLotDto } from './dto/create-trade-request.dto';
 import type { UpdateTradeRequestDto } from './dto/update-trade-request.dto';
@@ -196,7 +198,38 @@ export class TradesService {
       select: tradeSelect,
     });
     if (!trade) throw new NotFoundException('Trade request not found');
-    return tradeView(trade, id);
+    const partner = id === trade.requester.id ? trade.owner.id : trade.requester.id;
+    return { ...tradeView(trade, id), safety: await playerSafety(this.db, id, partner) };
+  }
+
+  private async partnerId(db: Prisma.TransactionClient, userId: string, tradeId: string) {
+    requireAccountId(userId);
+    const trade = await db.tradeRequest.findFirst({
+      where: { id: tradeId, OR: [{ requesterId: userId }, { ownerId: userId }] },
+      select: { requesterId: true, ownerId: true },
+    });
+    if (!trade) throw new NotFoundException('Trade request not found');
+    return trade.ownerId === userId ? trade.requesterId : trade.ownerId;
+  }
+
+  async report(userId: string, tradeId: string, reason: ReportReason) {
+    const reportedId = await this.partnerId(this.db, userId, tradeId);
+    await this.db.tradeReport.createMany({
+      data: [{ tradeId, reporterId: userId, reportedId, reason }],
+      skipDuplicates: true,
+    });
+    return { submitted: true };
+  }
+
+  async setBlocked(userId: string, tradeId: string, blocked: boolean) {
+    return this.db.$transaction(async (tx) => {
+      const blockedId = await this.partnerId(tx, userId, tradeId);
+      await lockPlayerPair(tx, userId, blockedId);
+      const pair = { blockerId: userId, blockedId };
+      if (blocked) await tx.playerBlock.createMany({ data: [pair], skipDuplicates: true });
+      else await tx.playerBlock.deleteMany({ where: pair });
+      return playerSafety(tx, userId, blockedId);
+    });
   }
 
   private async availableItems(
@@ -384,6 +417,7 @@ export class TradesService {
           ownerId,
           snapshots: [first, ...rest],
         } = await this.availableItems(tx, lines, requester.id);
+        await requirePlayerContact(tx, requester.id, ownerId);
         const active = await tx.tradeLine.findFirst({
           where: {
             itemId: { in: ids },

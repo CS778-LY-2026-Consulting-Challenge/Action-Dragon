@@ -17,6 +17,7 @@ import {
 } from '../chats/ChatSession';
 import { partner } from '../chats/chatSource';
 import { useConversation } from './useConversation';
+import { PlayerActions } from './PlayerActions';
 import type { Message } from '../../types/personal';
 
 const dayFormat = new Intl.DateTimeFormat('en', { dateStyle: 'long' });
@@ -181,6 +182,15 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
           </div>
           <Status status={room.trade.status} />
         </div>
+        {!session.preview && (
+          <PlayerActions
+            id={id}
+            name={other.displayName}
+            blocked={!!room.trade.safety?.blockedByYou}
+            verify={session.verify}
+            onSafety={(safety) => room.actions.current?.applySafety(safety)}
+          />
+        )}
         {room.syncError && (
           <div
             role="status"
@@ -220,9 +230,11 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
         >
           {(!writable || length > 2000) && (
             <p role="status" className="text-sm text-amber-200">
-              {!writable
-                ? 'Read-only · Only accepted trades allow messages.'
-                : 'Messages can contain up to 2,000 characters.'}
+              {room.trade.safety?.contactBlocked
+                ? 'Read-only · Messaging between these players is unavailable.'
+                : !writable
+                  ? 'Read-only · Only accepted trades allow messages.'
+                  : 'Messages can contain up to 2,000 characters.'}
             </p>
           )}
           <div className="flex items-end gap-2">
@@ -281,7 +293,7 @@ export function ChatPage() {
       <ChatSession>
         {(session) => (
           <Conversation
-            key={attempt}
+            key={id + ':' + session.userId + ':' + attempt}
             id={id}
             session={session}
             retry={() => setAttempt((x) => x + 1)}

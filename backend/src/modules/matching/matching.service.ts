@@ -55,6 +55,8 @@ const nearbyLots = (userId: string) => Prisma.sql`
   JOIN items i ON i.collection_id=c.id AND i.archived_at IS NULL AND NOT i.in_deck AND i.trade_quantity>0
   JOIN card_catalog k ON k.id=i.card_id
   WHERE me.id=${userId}::uuid AND me.location_opt_in
+    AND NOT EXISTS (SELECT 1 FROM player_blocks pb
+      WHERE (pb.blocker_id=me.id AND pb.blocked_id=u.id) OR (pb.blocker_id=u.id AND pb.blocked_id=me.id))
 `;
 
 /** Wishlist row w wants the candidate lot: a specific printing compares cardId, any printing oracleId. */

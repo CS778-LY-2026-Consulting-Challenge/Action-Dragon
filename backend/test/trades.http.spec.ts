@@ -9,6 +9,7 @@ import { ResponseInterceptor } from '@/common/interceptors/response.interceptor'
 import { AUTH_COOKIE_NAME } from '@/modules/auth/auth.config';
 import { hashPassword } from '@/modules/auth/passwords';
 import { PrismaService } from '@/prisma/prisma.service';
+import { lockPlayerPair } from '@/modules/trades/player-safety';
 import { localDatabaseUrl } from '../scripts/local-db.cjs';
 
 describe('/api/trades/requests', () => {
@@ -250,7 +251,11 @@ describe('/api/trades/requests', () => {
     const { id } = body.data;
     for (const participant of [ownerId, requesterId]) {
       const result = await detail(id, participant).expect(200);
-      expect(result.body.data).toEqual({ ...body.data, canCancel: participant === requesterId });
+      expect(result.body.data).toEqual({
+        ...body.data,
+        canCancel: participant === requesterId,
+        safety: { blockedByYou: false, contactBlocked: false },
+      });
     }
     const hidden = await detail(id, otherRequesterId).expect(404);
     const missing = await detail(randomUUID(), ownerId).expect(404);
@@ -929,6 +934,34 @@ describe('/api/trades/requests', () => {
       await post(body, otherRequesterId).expect(400);
     await post({ items: [{ ...line, quantity: 2 }] }, requesterId).expect(409);
     expect(await db.tradeLine.count({ where: { itemId: first.id } })).toBe(0);
+  });
+
+  it('rejects a request queued behind a concurrent player block', async () => {
+    const lot = await item();
+    const pair = { blockerId: ownerId, blockedId: requesterId };
+    let response: Promise<number> | undefined;
+    try {
+      await db.$transaction(async (tx) => {
+        await lockPlayerPair(tx, ownerId, requesterId);
+        await tx.playerBlock.create({ data: pair });
+        const [{ pid }] = await tx.$queryRaw<{ pid: number }[]>`SELECT pg_backend_pid() AS pid`;
+        response = post({ itemId: lot.id }, requesterId).then((result) => result.status);
+        for (let i = 0; i < 100; i++) {
+          const [{ waiting }] = await tx.$queryRaw<{ waiting: boolean }[]>`
+            SELECT EXISTS(SELECT 1 FROM pg_locks WHERE locktype='advisory' AND NOT granted
+              AND ${pid}::integer=ANY(pg_blocking_pids(pid))) AS waiting
+          `;
+          if (waiting) return;
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+        throw new Error('Expected the request to wait for the block transaction');
+      });
+      expect(await response).toBe(409);
+      expect(await db.tradeRequest.count({ where: { itemId: lot.id } })).toBe(0);
+    } finally {
+      await response;
+      await db.playerBlock.deleteMany({ where: pair });
+    }
   });
 
   it('serializes overlapping requests that list the same lots in opposite orders', async () => {

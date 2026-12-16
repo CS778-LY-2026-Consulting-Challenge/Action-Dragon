@@ -1,6 +1,6 @@
 # Issue 192 · Chat and notifications
 
-Implementation for review against sprint2 at 06d89c5. The migration assumes a two-person trade.
+Implementation for review against sprint2 at 873a338. The migration assumes a two-person trade.
 Existing messages receive a cutover timestamp to avoid a false backlog. It is not evidence of prior viewing.
 New messages have no read timestamp. No historical events are replayed.
 
@@ -33,10 +33,10 @@ Check historical cutover with the schema owner and review the two trade write ho
 Use Node 22.18+ within 22.x. Run the project formatter, Prisma validation, generate, typecheck,
 lint, build and tests. With an approved loopback development configuration, run the existing
 backend/test/prepare-personal-db.cjs from backend with AD_VERIFY_192=1. Only the new random
-test database receives migrations and fixture writes. This additionally rehearses versions 8, 12, 13 and 14
+test database receives migrations and fixture writes. This additionally rehearses versions 8, 12, 13, 14 and 15
 with a synthetic pre-upgrade chat. It needs CREATEDB and pg_trgm. A configured PLAYWRIGHT_MODULE
 adds browser checks. The test database is left in place for inspection.
 
 Avoid applying this migration to a shared database until policy and review are complete. The original
-13 migration directories must be unchanged. If other migrations land, recheck the baseline and the
+14 migration directories must be unchanged. If other migrations land, recheck the baseline and the
 schema assertions before merging. No reset, db push, deployment or forced Git operations required.
