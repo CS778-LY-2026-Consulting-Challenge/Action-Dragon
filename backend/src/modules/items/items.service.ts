@@ -64,6 +64,20 @@ export class ItemsService {
     return { items, nextCursor: hasMore ? encodeCursor(items[items.length - 1].id) : null };
   }
 
+  /**
+   * GET /api/items/:id. Someone else's row and an archived one both look missing,
+   * the same rule as PATCH and DELETE.
+   * GET /api/items/:id。别人的、已归档的都和「不存在」一样，规则和 PATCH、DELETE 一致。
+   */
+  async get(userId: string, id: string): Promise<ItemView> {
+    const item = await this.db.item.findFirst({
+      where: { id, archivedAt: null, collection: { userId, archivedAt: null } },
+      include: { card: true },
+    });
+    if (!item) throw new NotFoundException('Item not found');
+    return item;
+  }
+
   // POST /api/items. Adding a printing the player already has increases the quantity on that row instead of creating a second one
   // POST /api/items。重复添加已有的印次，是在原来那行上加数量，不会多出一条
   //  "Already has" means the same card in the same finish, condition and language

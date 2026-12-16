@@ -38,6 +38,12 @@ export class ItemsController {
     return this.items.list(userId, query);
   }
 
+  // GET /api/items/:id → 200 with one row and its card
+  @Get(':id')
+  get(@CurrentUser('userId') userId: string, @Param('id', ParseUUIDPipe) id: string) {
+    return this.items.get(userId, id);
+  }
+
   // POST /api/items → 201 when a new row is created, 200 when an existing row's quantity grows
   // POST /api/items → 新建一行返回 201，在已有的行上加数量返回 200
   @Post()
