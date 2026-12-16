@@ -35,7 +35,7 @@
 | Nora           | `PATCH /collections/:id`             | 本人     | Out of Scope | name?, description?                                                             | 200 Collection                                                     |
 | Nora           | `DELETE /collections/:id`            | 本人     | Out of Scope | 无                                                                              | 204 归档；活跃请求冲突规则 Pending                                 |
 | Nora           | `GET /items`                         | 本人     | 已实现       | tradeableOnly?, setCode?, finish?, condition?, cursor?, limit?                  | 200 Page<ItemWithCard>                                             |
-| Nora           | `GET /items/:id`                     | 本人     | Planned      | 批次 ID                                                                         | 200 Item                                                           |
+| Nora           | `GET /items/:id`                     | 本人     | 已实现       | 批次 ID                                                                         | 200 ItemWithCard; 别人的、已归档或不存在返回 404                   |
 | Nora           | `POST /items`                        | 本人     | 已实现       | cardId、quantity；可选字段见下文                                                | 201 新建或 200 累加，均返回 ItemWithCard                           |
 | Nora           | `PATCH /items/:id`                   | 本人     | 已实现       | cardId、可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种（null 清空） | 200 ItemWithCard；冲突规则见下文，均为 409                         |
 | Nora           | `DELETE /items/:id`                  | 本人     | 已实现       | 无                                                                              | 204 归档；有已接受交易时 409                                       |
