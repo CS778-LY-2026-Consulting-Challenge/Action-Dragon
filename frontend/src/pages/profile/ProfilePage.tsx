@@ -11,6 +11,7 @@ import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { FormError, problemText } from '../../auth/AuthUi';
 import { Icon } from '../../components/Icons';
+import { AreaPicker } from './AreaPicker';
 
 const panel = 'glass-panel min-w-0 rounded-[22px] p-5 sm:p-6';
 const heading = 'font-display text-xl font-bold tracking-tight';
@@ -56,7 +57,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
   const [area, setArea] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const [busy, setBusy] = useState<'name' | 'save' | 'logout' | null>(null);
+  const [busy, setBusy] = useState<'name' | 'save' | 'area' | 'logout' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -204,6 +205,44 @@ function ProfileForm({ user }: { user: SessionUser }) {
     }
   }
 
+  async function saveArea(areaId: string) {
+    if (busy || pending.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    pending.current = controller;
+    setBusy('area');
+    setSaved(false);
+    setError(null);
+    try {
+      // Same check as save(): the location response has no user id.
+      // 和 save() 一样先确认身份：位置接口的返回里没有用户 id。
+      const session = await getSession(signal);
+      if (signal.aborted) return;
+      if (session.id !== user.id) {
+        retry();
+        return;
+      }
+      const result = await updateLocation({ areaId }, signal);
+      if (signal.aborted) return;
+      if (result.areaId !== areaId) {
+        setError('Could not confirm the new area. Please try again.');
+        return;
+      }
+      // Reload so the area name and the sharing switch come from the server.
+      // 重新加载，区域名和共享开关都以服务器为准。
+      setSettings(null);
+      setArea(null);
+      setAttempt((value) => value + 1);
+    } catch (problem) {
+      if (signal.aborted) return;
+      if (problem instanceof ApiError && problem.status === 401) retry();
+      else setError(problemText(problem));
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(null);
+    }
+  }
+
   async function logout() {
     if (busy || pending.current) return;
     pending.current = new AbortController();
@@ -321,11 +360,10 @@ function ProfileForm({ user }: { user: SessionUser }) {
               </div>
             ) : !settings ? (
               <p role="status" className="mt-4 text-muted">
-                Loading location settings…
+                Loading location settings…Action-Dragon/frontend/src/pages/profile/ProfilePage.tsx
               </p>
             ) : (
               <>
-                {/* Insert Nora's AreaPicker here once it is part of sprint2. */}
                 <div className="mt-5 flex items-center gap-3">
                   <Icon name="mapPin" className="h-5 w-5 shrink-0 text-violet-bright" />
                   <div className="min-w-0">
@@ -335,7 +373,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
                         {settings.areaId ? (area ?? 'Loading area…') : 'No area selected'}
                       </span>
                     </p>
-                    <p className="mt-1 text-sm text-muted">Area selection isn’t available yet.</p>
+                    <AreaPicker currentId={settings.areaId} busy={!!busy} save={saveArea} />
                   </div>
                 </div>
                 <div className="mb-3 mt-5 flex items-center justify-between gap-3 border-t border-line pt-5">

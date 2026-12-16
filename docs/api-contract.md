@@ -144,7 +144,7 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 - `GET /auth/me` 读取当前账号。`PATCH /users/me` 只接受 JSON `{"displayName":"  Maya Chen  "}`。服务端去除首尾空白后校验 1–80 个字符，成功返回 `200` 和更新后的 Session，例如 `{"data":{"id":"<本人 UUID>","email":"maya@example.test","displayName":"Maya Chen","avatarUrl":null},"message":"ok"}`。
 - 用户 ID 取自已验证的 JWT。缺少会话、会话失效或账号不存在返回 401。缺少昵称、空白、非字符串、超长或携带额外字段（包括 id、userId、email 和 locationOptIn）返回 400。重复提交同一有效昵称返回 200。更新不会改变区域和位置共享设置。
 - `GET /users/me/location` 读取当前区域与授权状态。`PATCH /users/me/location` 只更新提交的位置字段。清除区域传 `areaId: null`，同时须确保共享已关闭。区域不存在或未选区域开启共享返回 400。
-- `GET /areas` 需要会话。q 最多 100 字符，limit 为 1–50，默认 20。返回数组，按城市与名称排序。只有带区域的账号可在 Profile 中开启共享，区域选择仍等待 Area Picker。
+- `GET /areas` 需要会话。q 最多 100 字符，limit 为 1–50，默认 20。返回数组，按城市与名称排序。只有带区域的账号可在 Profile 中开启共享，区域在 Profile 的 Area Picker 中选择。
 - 可在独立测试数据库运行 `npm run test:auth` 验证改名、会话、首页、账号隔离与位置回归。Bruno 的 `updateProfile` 在登录后使用测试账号执行。
 
 ## 登录与身份
