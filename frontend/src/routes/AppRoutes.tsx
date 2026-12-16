@@ -3,6 +3,7 @@ import { AppShell } from '../layouts/AppShell';
 import { HomePage } from '../pages/home/HomePage';
 import { LoginPage } from '../pages/login/LoginPage';
 import { SignupPage } from '../pages/signup/SignupPage';
+import { ForgotPasswordPage } from '../pages/forgot-password/ForgotPasswordPage';
 import { RequireAuth } from '../auth/RequireAuth';
 import { ProfilePage } from '../pages/profile/ProfilePage';
 import { SearchPage } from '../pages/search/SearchPage';
@@ -22,6 +23,7 @@ export function AppRoutes() {
         <Route index element={<HomePage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/signup" element={<SignupPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/search" element={<SearchPage />} />
         <Route path="/cards/:oracleId" element={<CardDetailsPage />} />
         {/* These pages show their own "Sign in" message when signed out. */}

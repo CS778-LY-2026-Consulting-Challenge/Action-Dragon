@@ -12,9 +12,18 @@ import {
 } from '../../api/auth';
 import { ApiError } from '../../api/client';
 import { authPath, safeNext, useAuth } from '../../auth/AuthContext';
-import { AuthCard, Divider, Field, FormError, PasswordField, problemText } from '../../auth/AuthUi';
+import {
+  AgeCheckbox,
+  AuthCard,
+  Divider,
+  Field,
+  FormError,
+  PasswordField,
+  problemText,
+} from '../../auth/AuthUi';
 import { GoogleButton } from '../../auth/GoogleButton';
 import { Icon } from '../../components/Icons';
+import { useSecondsUntil } from '../../hooks/useSecondsUntil';
 
 type Step = 'email' | 'code' | 'profile';
 const STEPS: { step: Step; label: string }[] = [
@@ -46,6 +55,7 @@ export function SignupPage() {
   const [code, setCode] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [password, setPassword] = useState('');
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [sent, setSent] = useState<{ email: string; resendAt: number; expiresAt: number } | null>(
     null,
   );
@@ -128,6 +138,7 @@ export function SignupPage() {
           code,
           displayName: displayName.trim(),
           password,
+          ageConfirmed,
         }),
       );
     } catch (error) {
@@ -313,6 +324,7 @@ export function SignupPage() {
           onChange={(event) => setPassword(event.target.value)}
           hint={`At least ${PASSWORD_MIN} characters. You’ll sign in with this email and password.`}
         />
+        <AgeCheckbox checked={ageConfirmed} onChange={setAgeConfirmed} />
         {stepProblem && (
           <FormError>
             {stepProblem.text}
@@ -367,20 +379,4 @@ function Progress({ step }: { step: Step }) {
       ))}
     </ol>
   );
-}
-
-/** Whole seconds left until `until` (ms timestamp), ticking once a second. */
-function useSecondsUntil(until: number | null) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    if (until === null) return;
-    setNow(Date.now());
-    const timer = setInterval(() => {
-      const time = Date.now();
-      setNow(time);
-      if (time >= until) clearInterval(timer);
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [until]);
-  return until === null ? 0 : Math.max(0, Math.ceil((until - now) / 1000));
 }

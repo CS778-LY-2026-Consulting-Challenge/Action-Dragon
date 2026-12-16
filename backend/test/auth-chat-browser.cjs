@@ -120,7 +120,7 @@ async function main() {
         deliver = null;
       }
       const signup = await ctx.request.post(web + '/api/auth/signup/complete', {
-        data: { email, displayName, password, code },
+        data: { email, displayName, password, code, ageConfirmed: true },
       });
       assert.equal(signup.status(), 201);
       const { data: user } = await signup.json();

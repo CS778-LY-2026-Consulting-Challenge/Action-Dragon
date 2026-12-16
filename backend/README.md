@@ -30,7 +30,7 @@ curl -X POST http://localhost:3000/api/auth/signup/start \
 # copy the 6-digit code from the API log, then:
 curl -X POST http://localhost:3000/api/auth/signup/complete \
   -H 'Content-Type: application/json' -c cookie.txt \
-  -d '{"email":"you@example.com","code":"123456","displayName":"You","password":"at least 8 chars"}'
+  -d '{"email":"you@example.com","code":"123456","displayName":"You","password":"at least 8 chars","ageConfirmed":true}'
 
 # later, sign in with email and password
 curl -X POST http://localhost:3000/api/auth/login \
@@ -38,6 +38,13 @@ curl -X POST http://localhost:3000/api/auth/login \
   -d '{"email":"you@example.com","password":"at least 8 chars"}'
 
 curl -b cookie.txt http://localhost:3000/api/auth/me
+
+# forgot the password: ask for a code, then set a new password with it
+curl -X POST http://localhost:3000/api/auth/password/start \
+  -H 'Content-Type: application/json' -d '{"email":"you@example.com"}'
+curl -X POST http://localhost:3000/api/auth/password/complete \
+  -H 'Content-Type: application/json' -c cookie.txt \
+  -d '{"email":"you@example.com","code":"123456","password":"a new password"}'
 ```
 
 Rules (code expiry, resend limits, account linking) are in `docs/api-contract.md` under 登录与身份.

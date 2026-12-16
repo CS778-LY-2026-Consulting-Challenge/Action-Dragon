@@ -4,7 +4,13 @@ import type { Response } from 'express';
 import { Auth } from '@/common/decorators/auth.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { AuthService, type SessionUser } from './auth.service';
-import { GoogleLoginDto, SignupCompleteDto, SignupStartDto } from './dto/auth.dto';
+import {
+  GoogleLoginDto,
+  PasswordCompleteDto,
+  PasswordStartDto,
+  SignupCompleteDto,
+  SignupStartDto,
+} from './dto/auth.dto';
 import { LoginDto } from './dto/login.dto';
 import { AUTH_COOKIE_NAME, getAuthCookieOptions } from './auth.config';
 
@@ -31,11 +37,12 @@ export class AuthController {
    * POST /api/auth/google
    *
    * Body: the credential (ID token) from the Sign in with Google button.
+   * 403 means this would create an account and needs ageConfirmed: true.
    */
   @Post('google')
   @HttpCode(200)
   async google(@Body() dto: GoogleLoginDto, @Res({ passthrough: true }) res: Response) {
-    return this.signIn(res, await this.auth.googleLogin(dto.credential));
+    return this.signIn(res, await this.auth.googleLogin(dto.credential, dto.ageConfirmed));
   }
 
   /**
@@ -58,6 +65,31 @@ export class AuthController {
   @HttpCode(201)
   async completeSignup(@Body() dto: SignupCompleteDto, @Res({ passthrough: true }) res: Response) {
     return this.signIn(res, await this.auth.completeSignup(dto));
+  }
+
+  /**
+   * POST /api/auth/password/start
+   *
+   * Emails a 6-digit code for setting a new password.
+   */
+  @Post('password/start')
+  @HttpCode(202)
+  startPasswordReset(@Body() dto: PasswordStartDto) {
+    return this.auth.startPasswordReset(dto.email);
+  }
+
+  /**
+   * POST /api/auth/password/complete
+   *
+   * Checks the code, saves the new password and signs the user in.
+   */
+  @Post('password/complete')
+  @HttpCode(200)
+  async completePasswordReset(
+    @Body() dto: PasswordCompleteDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.signIn(res, await this.auth.completePasswordReset(dto));
   }
 
   /**
