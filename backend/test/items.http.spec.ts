@@ -37,7 +37,11 @@ interface ItemBody {
 describe('/api/items', () => {
   const ownerId = randomUUID();
   const otherId = randomUUID();
-  const users = [ownerId, otherId];
+  // Two players with no collection yet, for the default-collection tests.
+  const newcomerId = randomUUID();
+  const archivedOwnerId = randomUUID();
+  const users = [ownerId, otherId, newcomerId, archivedOwnerId];
+
   const ownerCollectionId = randomUUID();
   const otherCollectionId = randomUUID();
   // Two cards in two sets, so the set filter has something to tell apart.
@@ -258,6 +262,31 @@ describe('/api/items', () => {
     await create({ cardId: boltId, quantity: 1, collectionId: otherCollectionId }, ownerId).expect(
       404,
     );
+  });
+
+  it('make one default collection when a new player adds ten copies at once', async () => {
+    const statuses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        create({ cardId: boltId, quantity: 1 }, newcomerId).then((res) => res.status),
+      ),
+    );
+    // One request create the row(201); the rest add it (200). None may fail.
+    // 只有 1 个是「新建」，另外 9 个是「累加到已有的」。数据库里就 1 个收藏夹
+
+    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(9);
+    expect(await db.collection.count({ where: { userId: newcomerId } })).toBe(1);
+    const rows = await db.item.findMany({ where: { collection: { userId: newcomerId } } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].quantity).toBe(10);
+  });
+
+  it('answer 409, not 500, when the only default collection is archived', async () => {
+    await db.collection.create({
+      data: { userId: archivedOwnerId, name: 'My collection', archivedAt: new Date() },
+    });
+    const res = await create({ cardId: boltId, quantity: 1 }, archivedOwnerId).expect(409);
+    expect(res.body.message).toBe('Your default collection is archived');
   });
 
   it('lists only the signed-in player’s rows and applies each filter', async () => {
