@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { httpStatus, partner, type ChatTrade } from '../chats/chatSource';
+import { httpStatus, partner, type ChatTrade, type PlayerSafety } from '../chats/chatSource';
 import type { Session } from '../chats/ChatSession';
 import type { Message } from '../../types/personal';
 
@@ -13,6 +13,7 @@ function merge(current: Message[], batch: Message[]) {
 }
 
 interface Actions {
+  applySafety: (safety: PlayerSafety) => void;
   older: () => void;
   send: (content: string) => Promise<boolean>;
   refresh: () => void;
@@ -59,8 +60,8 @@ export function useConversation(id: string, { source, verify, userId }: Session)
       if (!active() || stamp !== version) return;
       metadataAt = Date.now();
       current = data;
-      readOnly = false;
-      setBlocked(false);
+      readOnly = !!data.safety?.contactBlocked;
+      setBlocked(readOnly);
       setTrade(data);
     }
     function append(batch: Message[]) {
@@ -151,7 +152,7 @@ export function useConversation(id: string, { source, verify, userId }: Session)
           readOnly = true;
           setBlocked(true);
           metadataAt = 0;
-          setNotice('The trade status changed. Your draft has been kept.');
+          setNotice('This chat is read-only. Your draft has been kept.');
           try {
             await metadata();
           } catch (cause) {
@@ -165,7 +166,19 @@ export function useConversation(id: string, { source, verify, userId }: Session)
         if (active()) setSending(false);
       }
     }
-    actions.current = { older, send, refresh: sync };
+    actions.current = {
+      older,
+      send,
+      refresh: sync,
+      applySafety(safety) {
+        if (!current || !active()) return;
+        version++;
+        current = { ...current, safety };
+        readOnly = safety.contactBlocked;
+        setBlocked(readOnly);
+        setTrade(current);
+      },
+    };
     const timer = window.setInterval(sync, 3000);
     signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
     void sync();

@@ -186,6 +186,8 @@ async function run() {
       waiting.catch(() => {}); // The result is awaited below, including on diagnostic failures.
       let blocked = false;
       for (let i = 0; i < 100; i++) {
+        // The probing transaction stays open while the sender reaches its row lock.
+        await blocker.query('SELECT pg_stat_clear_snapshot()');
         const result = await blocker.query(
           "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE%') AS blocked",
         );
@@ -208,9 +210,9 @@ async function run() {
       "select contype::text AS kind,count(*)::int AS count from pg_constraint where connamespace='public'::regnamespace and conrelid <> '_prisma_migrations'::regclass and contype in ('p','f','c') group by contype",
     );
     assert.deepEqual(Object.fromEntries(constraints.map((x) => [x.kind, x.count])), {
-      p: 11,
-      f: 15,
-      c: 11,
+      p: 13,
+      f: 20,
+      c: 13,
     });
     await assert.rejects(
       db.message.create({

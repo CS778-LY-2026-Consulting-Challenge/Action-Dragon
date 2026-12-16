@@ -50,6 +50,9 @@
 | Huanyu         | `GET /trades/requests`               | 交易双方 | 已实现¹      | direction? (incoming/outgoing), status?, cursor?, limit?                        | 200 Page<Trade>                                                    |
 | Huanyu         | `POST /trades/requests`              | 本人     | 已实现¹      | {itemId} 或 {items: [{itemId, quantity}]}                                       | 201 Trade，状态 PENDING、venue=null                                |
 | Huanyu         | `GET /trades/requests/:id`           | 交易双方 | 已实现¹      | Trade UUID                                                                      | 200 Trade, 400 invalid ID, 401, 404 missing or not a party         |
+| Huanyu | `POST /trades/requests/:id/reports` | 交易双方 | 已实现 | {reason} | 201，同一人在同笔交易重复提交相同原因只记录一次 |
+| Huanyu | `PUT /trades/requests/:id/block` | 交易双方 | 已实现 | 无 | 200，屏蔽交易对方，返回当前屏蔽状态 |
+| Huanyu | `DELETE /trades/requests/:id/block` | 交易双方 | 已实现 | 无 | 200，仅解除本人设置的屏蔽 |
 | Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹      | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
 | Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方 | 已实现¹      | before?, limit?                                                                 | 200 Page<Message>，页内正序                                        |
@@ -94,6 +97,8 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 交易摘要的每行另含 `setName`、`setCode`、`collectorNumber`、`catalogLanguage`、`printingConfirmed`、`unitPriceUsd`（每张美元参考价，十进制字符串或 null）和 `priceObservedAt`（目录价格记录时间或 null）。创建请求时按该印次和工艺保存 Scryfall 价格。未确认印次、未知工艺、语言不匹配或对应报价缺失时返回 null。迁移前的待处理请求在升级时保存首次摘要，旧的已接受或已结束交易不补写历史价格。
 
 待接受时卡主撤回印次确认，相关明细会标记 printingChanged，显示当前印次确认状态，撤回期间不显示旧报价。详情的 printingReview 返回 revision 和双方的复核状态；双方分别 PATCH 同一请求，发送 `{reviewRevision: revision}` 确认当前摘要。双方复核完成后卡主才能接受，过期版本和提前接受均返回 409。再次撤回或恢复印次确认后，双方需要复核新版摘要。附近匹配列表返回系列名、系列代码、收藏编号、工艺、品相、语言和印次确认状态；组牌中的批次不计入匹配列表或数量，也不能新建请求或接受待处理请求。
+
+举报和屏蔽的对象由服务端根据交易双方确定。举报原因支持 `HARASSMENT`、`SUSPECTED_SCAM`、`MISREPRESENTED_CARD` 和 `INAPPROPRIATE_CONTENT`。交易详情的 `safety.blockedByYou` 表示当前用户设置了屏蔽，`safety.contactBlocked` 表示双方之间有屏蔽关系。有屏蔽关系时，双方不再互相匹配，发送新请求或聊天消息返回 409，历史交易和消息仍可查看。
 
 PATCH /trades/requests/:id 的请求体只允许 status 和 venueId 二选一，缺少两者或同时提交返回 400。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
 
