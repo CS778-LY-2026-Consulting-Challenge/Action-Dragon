@@ -28,8 +28,13 @@ test('auth calls hit the documented endpoints, and ?next only allows in-app path
       code: '123456',
       displayName: 'A',
       password: 'secret-pass',
+      ageConfirmed: true,
     });
     await api.signOut();
+    await api.signInWithGoogle('google-id-token', true);
+    await api.startPasswordReset('a@example.com');
+    const reset = { email: 'a@example.com', code: '123456', password: 'new-secret' };
+    await api.completePasswordReset(reset);
 
     const calls = fetchMock.mock.calls.map((call) => call.arguments);
     assert.deepEqual(
@@ -41,6 +46,9 @@ test('auth calls hit the documented endpoints, and ?next only allows in-app path
         'POST /api/auth/signup/start',
         'POST /api/auth/signup/complete',
         'POST /api/auth/logout',
+        'POST /api/auth/google',
+        'POST /api/auth/password/start',
+        'POST /api/auth/password/complete',
       ],
     );
     assert.ok(calls.every(([, init]) => init.credentials === 'include'));
@@ -50,6 +58,12 @@ test('auth calls hit the documented endpoints, and ?next only allows in-app path
     });
     assert.deepEqual(JSON.parse(calls[2][1].body), { credential: 'google-id-token' });
     assert.equal(calls[5][1].body, undefined);
+    assert.deepEqual(JSON.parse(calls[6][1].body), {
+      credential: 'google-id-token',
+      ageConfirmed: true,
+    });
+    assert.deepEqual(JSON.parse(calls[7][1].body), { email: 'a@example.com' });
+    assert.deepEqual(JSON.parse(calls[8][1].body), reset);
 
     next = () => Response.json({ message: 'Email or password is incorrect' }, { status: 401 });
     await assert.rejects(
@@ -71,6 +85,7 @@ test('auth calls hit the documented endpoints, and ?next only allows in-app path
       '/\\evil',
       '/login',
       '/signup?next=/x',
+      '/forgot-password',
     ]) {
       assert.equal(safeNext(unsafe), null, String(unsafe));
     }

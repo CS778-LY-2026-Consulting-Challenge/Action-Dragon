@@ -31,10 +31,17 @@ enum TradeStatus {
   CANCELLED
 }
 
-/// One-time sign-up codes for non-Gmail addresses. Only a hash of the code is stored.
+/// What an emailed code is for. A code only works for its own purpose.
+enum EmailCodePurpose {
+  SIGN_UP
+  PASSWORD_RESET
+}
+
+/// One-time sign-up and password reset codes for non-Gmail addresses. Only a hash of the code is stored.
 model EmailVerification {
   id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email      String    @db.VarChar(254)
+  purpose    EmailCodePurpose @default(SIGN_UP)
   codeHash   String    @map("code_hash") @db.VarChar(128)
   attempts   Int       @default(0)
   expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
@@ -68,6 +75,8 @@ model User {
   googleSub        String?        @unique @map("google_sub") @db.VarChar(255)
   /// When the email address was confirmed (by a sign-up code or by Google).
   emailVerifiedAt  DateTime?      @map("email_verified_at") @db.Timestamptz(3)
+  /// When the user confirmed they are 18 or older; null for accounts made before the check.
+  ageConfirmedAt   DateTime?      @map("age_confirmed_at") @db.Timestamptz(3)
   avatarUrl        String?        @map("avatar_url") @db.Text
   areaId           String?        @map("area_id") @db.Uuid
   locationOptIn    Boolean        @default(false) @map("location_opt_in")

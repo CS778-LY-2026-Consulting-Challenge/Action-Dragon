@@ -13,7 +13,7 @@ export interface AuthContextValue {
   signOut(): Promise<void>;
   /** Checks the cookie again after an error. */
   retry(): void;
-  /** The last page outside /login and /signup, for "Sign in" links that do not pass ?next. */
+  /** The last page outside the auth pages, for "Sign in" links that do not pass ?next. */
   returnPath(): string;
 }
 
@@ -25,7 +25,7 @@ export function useAuth() {
   return value;
 }
 
-export const AUTH_PAGES = ['/login', '/signup'];
+export const AUTH_PAGES = ['/login', '/signup', '/forgot-password'];
 
 /**
  * A ?next value that is safe to navigate to: a path inside this app.
@@ -39,8 +39,11 @@ export function safeNext(value: string | null | undefined) {
   return AUTH_PAGES.includes(path) ? null : value;
 }
 
-/** /login?next=<path> (or /signup), so the user comes back to `path` afterwards. */
-export function authPath(page: '/login' | '/signup', next: string | null | undefined) {
+/** /login?next=<path> (or another auth page), so the user comes back to `path` afterwards. */
+export function authPath(
+  page: '/login' | '/signup' | '/forgot-password',
+  next: string | null | undefined,
+) {
   const safe = safeNext(next);
   return safe && safe !== '/' ? `${page}?next=${encodeURIComponent(safe)}` : page;
 }

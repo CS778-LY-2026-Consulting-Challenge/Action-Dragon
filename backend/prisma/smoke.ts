@@ -18,6 +18,7 @@ const tables = {
     'updated_at',
     'google_sub',
     'email_verified_at',
+    'age_confirmed_at',
   ],
   email_verifications: [
     'id',
@@ -27,6 +28,7 @@ const tables = {
     'expires_at',
     'consumed_at',
     'created_at',
+    'purpose',
   ],
   venues: ['id', 'area_id', 'name', 'address', 'is_active', 'created_at', 'updated_at'],
   card_catalog: [

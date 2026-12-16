@@ -83,6 +83,13 @@ export function LoginPage() {
           value={password}
           onChange={(event) => setPassword(event.target.value)}
         />
+        <Link
+          to={authPath('/forgot-password', asked)}
+          state={{ email: email.trim() }}
+          className="-mt-1 justify-self-end text-sm font-semibold text-violet-bright underline-offset-4 hover:underline"
+        >
+          Forgot password?
+        </Link>
         {problem && (
           <FormError>
             {problem.text}

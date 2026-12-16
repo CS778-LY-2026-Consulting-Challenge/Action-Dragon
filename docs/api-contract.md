@@ -18,9 +18,11 @@
 | -------------- | ------------------------------------ | -------- | ------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | 公共           | `GET /health`                        | 公开     | 已实现       | 无                                                                              | 200 {status:"ok",database:"connected"}，连库 SELECT 1              |
 | Pony           | `POST /auth/signup/start`            | 公开     | 已实现       | {email}，非 Gmail 邮箱                                                          | 202 {message,expiresInSeconds,resendAfterSeconds}，发送 6 位验证码 |
-| Pony           | `POST /auth/signup/complete`         | 公开     | 已实现       | {email,code,displayName,password}                                               | 201 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/signup/complete`         | 公开     | 已实现       | {email,code,displayName,password,ageConfirmed}，ageConfirmed 必须为 true        | 201 Session，写 HttpOnly Cookie                                    |
 | Pony           | `POST /auth/login`                   | 公开     | 已实现       | {email,password}                                                                | 200 Session，写 HttpOnly Cookie                                    |
-| Pony           | `POST /auth/google`                  | 公开     | 已实现       | {credential}，Google 按钮返回的 ID token                                        | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/google`                  | 公开     | 已实现       | {credential,ageConfirmed?}，credential 为 Google 按钮返回的 ID token            | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/password/start`          | 公开     | 已实现       | {email}，非 Gmail 邮箱                                                          | 202 {message,expiresInSeconds,resendAfterSeconds}，发送 6 位验证码 |
+| Pony           | `POST /auth/password/complete`       | 公开     | 已实现       | {email,code,password}                                                           | 200 Session，写 HttpOnly Cookie                                    |
 | Pony           | `GET /auth/me`                       | 会话     | 已实现       | 无                                                                              | 200 Session，从 users 表读取                                       |
 | Pony           | `POST /auth/logout`                  | 公开     | 已实现       | 无                                                                              | 200 {ok:true}，清 Cookie                                           |
 | hxin392        | `PATCH /users/me`                    | 本人     | 已实现       | {displayName}                                                                   | 200 Session，更新本人昵称                                          |
@@ -153,6 +155,8 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 
 - Google：前端用 Google Identity Services 按钮取得 ID token，`POST /auth/google` 用 `google-auth-library` 校验签名、有效期和受众（`GOOGLE_CLIENT_ID`），并要求 Google 已确认邮箱。先按 google_sub 查找账号；找不到时按邮箱查找并绑定 google_sub；仍找不到则新建账号，昵称取 Google 名称，头像取 Google 头像，无密码。同一邮箱已绑定其他 Google 账号时返回 409。服务器未配置 `GOOGLE_CLIENT_ID` 时返回 503。
 - 邮箱注册（非 Gmail）：`signup/start` 对 gmail.com、googlemail.com 返回 400 并提示改用 Google。验证码为 6 位数字，10 分钟内有效，只保存 HMAC 哈希；新验证码使旧验证码失效；同一邮箱 60 秒内重复请求或一小时超过 5 次返回 429。已注册的邮箱收到“请直接登录”的邮件而不是验证码，响应与未注册时相同，避免暴露注册情况。`signup/complete` 校验验证码，错误时提示剩余次数，满 5 次作废；验证码过期、已用或被取代返回 400；邮箱已被注册返回 409。昵称 1–80 字符，密码 8–128 字符，用 Node scrypt 存为 `scrypt:salt:hex`。
+- 找回密码（2026-12-15 团队同意，仅限邮箱密码账号）：`password/start` 与 `signup/start` 的规则相同（Gmail 返回 400，10 分钟有效，60 秒内重复或一小时超过 5 次返回 429），但两种验证码分开保存和计数，不能混用。没有密码的邮箱（未注册或仅用 Google 登录）收到说明邮件而不是验证码，响应相同，避免暴露注册情况。`password/complete` 校验验证码后保存新密码、清除该邮箱的登录失败计数并直接登录；验证码错误、过期、已用或被取代返回 400，满 5 次作废。新密码 8–128 字符。JWT 不保存在服务端，所以其他设备上已有的登录会保留到 Cookie 中的 JWT 过期（默认 7 天）。
+- 年满 18 岁确认（2026-12-15 团队同意）：只在新建账号时要求，确认时间写入 users.age_confirmed_at。`signup/complete` 缺少 `ageConfirmed: true` 时返回 400，验证码不受影响。`POST /auth/google` 只有在需要新建账号且缺少 `ageConfirmed: true` 时返回 403，前端让用户勾选后用同一 credential 重试；已有账号登录不受影响，也不补问。
 - 邮箱密码登录：邮箱不区分大小写。密码错误、账号不存在或仅有 Google 登录统一返回 401 “Email or password is incorrect”。同一邮箱 15 分钟内失败 10 次后返回 429（计数保存在单个 API 进程内存中）。
 - 邮件：配置 `SMTP_URL`（例如 `smtp://user:pass@host:587`）和可选的 `MAIL_FROM` 后通过 SMTP 发送；开发和测试环境未配置时把邮件内容打印到 API 日志，生产环境未配置时返回 503。
 - `GET /auth/me` 从 users 表读取 Session；sub 不是 UUID 或用户已删除时返回 401。HTTP 集成测试在 `backend/` 运行 `npm run test:auth`，Google 校验和发信使用测试替身。
