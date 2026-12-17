@@ -1,3 +1,4 @@
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -18,7 +19,7 @@ import { UsersModule } from '@/modules/users/users.module';
 import { VenuesModule } from '@/modules/venues/venues.module';
 import { WishlistModule } from '@/modules/wishlist/wishlist.module';
 import { AuthModule } from '@/modules/auth/auth.module';
-
+import { ProfileModule } from './modules/profile/profile.module';
 /**
  * Root module.
  *
@@ -46,10 +47,12 @@ import { AuthModule } from '@/modules/auth/auth.module';
     ItemsModule,
     MatchingModule,
     MessagesModule,
+    NotificationsModule,
     TradesModule,
     UsersModule,
     VenuesModule,
     WishlistModule,
+    ProfileModule,
   ],
 
   providers: [

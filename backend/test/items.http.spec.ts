@@ -37,7 +37,11 @@ interface ItemBody {
 describe('/api/items', () => {
   const ownerId = randomUUID();
   const otherId = randomUUID();
-  const users = [ownerId, otherId];
+  // Two players with no collection yet, for the default-collection tests.
+  const newcomerId = randomUUID();
+  const archivedOwnerId = randomUUID();
+  const users = [ownerId, otherId, newcomerId, archivedOwnerId];
+
   const ownerCollectionId = randomUUID();
   const otherCollectionId = randomUUID();
   // Two cards in two sets, so the set filter has something to tell apart.
@@ -57,6 +61,7 @@ describe('/api/items', () => {
 
   const list = (userId?: string, query: Record<string, string | number> = {}) =>
     as(server().get('/api/items').query(query), userId);
+  const getOne = (id: string, userId?: string) => as(server().get('/api/items/' + id), userId);
   const create = (body: object, userId?: string) =>
     as(server().post('/api/items'), userId).send(body);
   const update = (id: string, body: object, userId?: string) =>
@@ -260,6 +265,31 @@ describe('/api/items', () => {
     );
   });
 
+  it('make one default collection when a new player adds ten copies at once', async () => {
+    const statuses = await Promise.all(
+      Array.from({ length: 10 }, () =>
+        create({ cardId: boltId, quantity: 1 }, newcomerId).then((res) => res.status),
+      ),
+    );
+    // One request create the row(201); the rest add it (200). None may fail.
+    // 只有 1 个是「新建」，另外 9 个是「累加到已有的」。数据库里就 1 个收藏夹
+
+    expect(statuses.filter((status) => status === 201)).toHaveLength(1);
+    expect(statuses.filter((status) => status === 200)).toHaveLength(9);
+    expect(await db.collection.count({ where: { userId: newcomerId } })).toBe(1);
+    const rows = await db.item.findMany({ where: { collection: { userId: newcomerId } } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0].quantity).toBe(10);
+  });
+
+  it('answer 409, not 500, when the only default collection is archived', async () => {
+    await db.collection.create({
+      data: { userId: archivedOwnerId, name: 'My collection', archivedAt: new Date() },
+    });
+    const res = await create({ cardId: boltId, quantity: 1 }, archivedOwnerId).expect(409);
+    expect(res.body.message).toBe('Your default collection is archived');
+  });
+
   it('lists only the signed-in player’s rows and applies each filter', async () => {
     await create({ cardId: boltId, quantity: 2, condition: 'NM' }, ownerId).expect(201);
     await create(
@@ -352,6 +382,21 @@ describe('/api/items', () => {
     await update(randomUUID(), { quantity: 2 }, ownerId).expect(404);
     await update('not-a-uuid', { quantity: 2 }, ownerId).expect(400);
     await remove('not-a-uuid', ownerId).expect(400);
+  });
+
+  it('reads one of the player’s own rows and hides any other', async () => {
+    const { id } = (await create({ cardId: boltId, quantity: 2 }, ownerId).expect(201)).body
+      .data as ItemBody;
+    const own = await getOne(id, ownerId).expect(200);
+    expect(own.body.data).toMatchObject({ id, quantity: 2, card: { name: 'Items test bolt' } });
+    // Someone else's row, a missing one and an archived one all look the same.
+    // 别人的、不存在的、已归档的，看起来都一样。
+    await getOne(id, otherId).expect(404);
+    await getOne(randomUUID(), ownerId).expect(404);
+    await remove(id, ownerId).expect(204);
+    await getOne(id, ownerId).expect(404);
+    await getOne('not-a-uuid', ownerId).expect(400);
+    await getOne(id).expect(401);
   });
 
   it('refuses to turn a row into a printing the player already holds', async () => {

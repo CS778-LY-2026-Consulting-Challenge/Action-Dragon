@@ -101,6 +101,39 @@ export function PasswordField(props: InputProps & { label: string; hint?: ReactN
   );
 }
 
+/** The 18+ confirmation every new account needs (the API refuses to create one without it). */
+export function AgeCheckbox({
+  checked,
+  onChange,
+}: {
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  const id = useId();
+  return (
+    <div className="flex gap-3">
+      <input
+        id={id}
+        type="checkbox"
+        name="ageConfirmed"
+        required
+        aria-describedby={id + '-hint'}
+        checked={checked}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-0.5 h-5 w-5 shrink-0 accent-violet"
+      />
+      <div>
+        <label htmlFor={id} className="text-sm font-semibold text-[#dedfe5]">
+          I’m 18 or older
+        </label>
+        <p id={id + '-hint'} className="mt-0.5 text-xs text-muted">
+          Trades happen in person, so Action Dragon is for adults only.
+        </p>
+      </div>
+    </div>
+  );
+}
+
 export function FormError({ children }: { children: ReactNode }) {
   return (
     <div

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useAuth } from '../../auth/AuthContext';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { Icon } from '../../components/Icons';
 import { ErrorState, LoadingState } from '../../components/States';
@@ -120,7 +121,12 @@ function GateView({
   children: Body;
   list: boolean;
 }) {
+  const { user, retry: refreshAuth } = useAuth();
   const [gate, setGate] = useState<Gate>({ kind: 'loading' });
+  // Stop global activity polling when the chat detects an expired cookie first.
+  useEffect(() => {
+    if (!preview && user && gate.kind === 'error' && gate.code === 401) refreshAuth();
+  }, [gate, preview, user, refreshAuth]);
   const [attempt, setAttempt] = useState(0);
   const retry = () => {
     setGate({ kind: 'loading' });
@@ -161,7 +167,7 @@ function GateView({
     const ctrl = new AbortController();
     let busy = false;
     const check = async () => {
-      if (busy) return;
+      if (busy || document.hidden) return;
       busy = true;
       try {
         await verify(ctrl.signal);

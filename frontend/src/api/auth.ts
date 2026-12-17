@@ -8,8 +8,8 @@ export interface SessionUser {
   avatarUrl: string | null;
 }
 
-/** POST /auth/signup/start (202). The same reply whether or not the address is registered. */
-export interface SignupStarted {
+/** A code was asked for (202). The same reply whether or not the address is registered. */
+export interface CodeSent {
   message: string;
   expiresInSeconds: number;
   resendAfterSeconds: number;
@@ -19,6 +19,14 @@ export interface SignupInput {
   email: string;
   code: string;
   displayName: string;
+  password: string;
+  /** The user ticked "I'm 18 or older". The API refuses anything but true. */
+  ageConfirmed: boolean;
+}
+
+export interface PasswordResetInput {
+  email: string;
+  code: string;
   password: string;
 }
 
@@ -43,16 +51,27 @@ export const getSession = (signal?: AbortSignal) => request<SessionUser>('/auth/
 export const signInWithPassword = (email: string, password: string) =>
   post<SessionUser>('/auth/login', { email, password });
 
-/** POST /auth/google with the ID token from the Sign in with Google button. */
-export const signInWithGoogle = (credential: string) =>
-  post<SessionUser>('/auth/google', { credential });
+/**
+ * POST /auth/google with the ID token from the Sign in with Google button.
+ * 403 when this would create an account: ask for the age, then send ageConfirmed.
+ */
+export const signInWithGoogle = (credential: string, ageConfirmed?: boolean) =>
+  post<SessionUser>('/auth/google', { credential, ageConfirmed });
 
 /** POST /auth/signup/start: emails a 6-digit code to a non-Gmail address. */
-export const startSignup = (email: string) => post<SignupStarted>('/auth/signup/start', { email });
+export const startSignup = (email: string) => post<CodeSent>('/auth/signup/start', { email });
 
 /** POST /auth/signup/complete: checks the code, creates the account and signs it in. */
 export const completeSignup = (input: SignupInput) =>
   post<SessionUser>('/auth/signup/complete', input);
+
+/** POST /auth/password/start: emails a 6-digit code for setting a new password. */
+export const startPasswordReset = (email: string) =>
+  post<CodeSent>('/auth/password/start', { email });
+
+/** POST /auth/password/complete: checks the code, saves the password and signs in. */
+export const completePasswordReset = (input: PasswordResetInput) =>
+  post<SessionUser>('/auth/password/complete', input);
 
 /** POST /auth/logout: clears the session cookie. */
 export const signOut = () => post<{ ok: true }>('/auth/logout');

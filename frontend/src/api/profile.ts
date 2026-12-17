@@ -48,3 +48,12 @@ export function getAreas(query: { q?: string; limit?: number } = {}, signal?: Ab
   if (query.limit !== undefined) params.set('limit', String(query.limit));
   return request<Area[]>('/areas' + (params.size ? '?' + params : ''), { signal });
 }
+
+export const uploadAvatar = (image: Blob, signal?: AbortSignal) => {
+  const body = new FormData();
+  body.append('file', image, 'avatar.webp');
+  return request<SessionUser>('/users/me/avatar', { method: 'POST', body, signal });
+};
+
+export const removeAvatar = (signal?: AbortSignal) =>
+  request<SessionUser>('/users/me/avatar', { method: 'DELETE', signal });

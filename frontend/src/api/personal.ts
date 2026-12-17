@@ -7,6 +7,8 @@ export const getDashboard = (signal?: AbortSignal) =>
 
 export interface HistoryQuery {
   before?: string;
+  includeReadState?: boolean;
+  unreadOnly?: boolean;
   limit?: number;
 }
 
@@ -22,6 +24,8 @@ export function getChatHistory(
   const params = new URLSearchParams();
   if (query.before !== undefined) params.set('before', query.before);
   if (query.limit !== undefined) params.set('limit', String(query.limit));
+  if (query.includeReadState) params.set('includeReadState', 'true');
+  if (query.unreadOnly) params.set('unreadOnly', 'true');
   const suffix = params.size ? '?' + params.toString() : '';
   return request<Page<Message>>(messagesPath(tradeRequestId) + suffix, { signal });
 }

@@ -1,3 +1,4 @@
+import { Badge, useActivity } from '../../activity/Activity';
 import { tradeCardNames } from '../../api/trades';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -20,6 +21,10 @@ function TradeList({ source, userId, preview, verify }: Session) {
   const [result, setResult] = useState<Page<ChatTrade> | null>(null);
   const [error, setError] = useState<number | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const { data, stale } = useActivity(
+    preview ? '' : result?.items.map((item) => item.id).join(','),
+  );
+  const activity = !preview && data?.viewerId === userId ? data : undefined;
   const cursor = cursors[cursors.length - 1];
   useEffect(() => {
     const ctrl = new AbortController();
@@ -71,6 +76,11 @@ function TradeList({ source, userId, preview, verify }: Session) {
         </span>
         <h2 className="font-display text-xl font-bold tracking-tight">Trade conversations</h2>
       </div>
+      {stale && !preview && (
+        <p role="status" className="p-3 text-muted">
+          Unread counts may be out of date.
+        </p>
+      )}
       <ul className="divide-y divide-line">
         {result.items.map((trade) => {
           const other = partner(trade, userId);
@@ -94,7 +104,16 @@ function TradeList({ source, userId, preview, verify }: Session) {
                   </p>
                 </div>
                 <div className="flex items-center gap-4">
-                  <Status status={trade.status} />
+                  <div>
+                    <Status status={trade.status} />
+                    <Badge
+                      count={
+                        activity?.conversations.find((c) => c.tradeRequestId === trade.id)
+                          ?.unreadCount
+                      }
+                      label="unread messages"
+                    />
+                  </div>
                   <Icon
                     name="chevronRight"
                     className="hidden h-4 w-4 text-subtle group-hover:text-ink sm:block"

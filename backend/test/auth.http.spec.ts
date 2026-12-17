@@ -15,7 +15,7 @@ import { localDatabaseUrl } from '../scripts/local-db.cjs';
 describe('/api/auth', () => {
   const run = randomUUID().slice(0, 8);
   const email = (name: string) => `zz-auth-${run}-${name}@example.com`;
-  const sent: { to: string; code?: string; registered?: boolean }[] = [];
+  const sent: { to: string; code?: string; registered?: boolean; noPassword?: boolean }[] = [];
   const googleProfiles = new Map<string, GoogleProfile>();
   let app: INestApplication;
   let db: PrismaService;
@@ -24,6 +24,8 @@ describe('/api/auth', () => {
   const mail = {
     sendSignupCode: async (to: string, code: string) => void sent.push({ to, code }),
     sendAlreadyRegistered: async (to: string) => void sent.push({ to, registered: true }),
+    sendPasswordResetCode: async (to: string, code: string) => void sent.push({ to, code }),
+    sendNoPassword: async (to: string) => void sent.push({ to, noPassword: true }),
   };
   const google = {
     verify: async (credential: string) => {
@@ -44,7 +46,13 @@ describe('/api/auth', () => {
     await api().post('/api/auth/signup/start').send({ email: to }).expect(202);
     return api()
       .post('/api/auth/signup/complete')
-      .send({ email: to, code: lastCode(to), displayName: 'Test Trader', password });
+      .send({
+        email: to,
+        code: lastCode(to),
+        displayName: 'Test Trader',
+        password,
+        ageConfirmed: true,
+      });
   };
 
   beforeAll(async () => {
@@ -88,18 +96,31 @@ describe('/api/auth', () => {
     const wrong = code === '000000' ? '111111' : '000000';
     const bad = await api()
       .post('/api/auth/signup/complete')
-      .send({ email: to, code: wrong, displayName: 'Alice', password: 'correct horse 9' })
+      .send({
+        email: to,
+        code: wrong,
+        displayName: 'Alice',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(400);
     expect(bad.body.message).toContain('4 tries left');
 
     const done = await api()
       .post('/api/auth/signup/complete')
-      .send({ email: to, code, displayName: ' Alice ', password: 'correct horse 9' })
+      .send({
+        email: to,
+        code,
+        displayName: ' Alice ',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(201);
     expect(done.body.data).toMatchObject({ email: to, displayName: 'Alice', avatarUrl: null });
     const user = await db.user.findUnique({ where: { email: to } });
     expect(user?.passwordHash).toMatch(/^scrypt:/);
     expect(user?.emailVerifiedAt).toBeInstanceOf(Date);
+    expect(user?.ageConfirmedAt).toBeInstanceOf(Date);
 
     const cookie = cookieOf(done)!;
     const me = await api().get('/api/auth/me').set('Cookie', cookie).expect(200);
@@ -110,7 +131,13 @@ describe('/api/auth', () => {
     // The same code cannot be used twice.
     await api()
       .post('/api/auth/signup/complete')
-      .send({ email: to, code, displayName: 'Alice', password: 'correct horse 9' })
+      .send({
+        email: to,
+        code,
+        displayName: 'Alice',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(400);
 
     await api().post('/api/auth/login').send({ email: to, password: 'wrong password' }).expect(401);
@@ -146,7 +173,13 @@ describe('/api/auth', () => {
     expect(sent.at(-1)).toEqual({ to, registered: true });
     await api()
       .post('/api/auth/signup/complete')
-      .send({ email: to, code: '123456', displayName: 'Again', password: 'correct horse 9' })
+      .send({
+        email: to,
+        code: '123456',
+        displayName: 'Again',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(400);
   });
 
@@ -159,7 +192,13 @@ describe('/api/auth', () => {
     });
     await api()
       .post('/api/auth/signup/complete')
-      .send({ email: late, code: lastCode(late), displayName: 'Late', password: 'correct horse 9' })
+      .send({
+        email: late,
+        code: lastCode(late),
+        displayName: 'Late',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(400);
 
     const guess = email('guess');
@@ -169,12 +208,24 @@ describe('/api/auth', () => {
     for (let i = 0; i < 5; i += 1) {
       await api()
         .post('/api/auth/signup/complete')
-        .send({ email: guess, code: wrong, displayName: 'Guess', password: 'correct horse 9' })
+        .send({
+          email: guess,
+          code: wrong,
+          displayName: 'Guess',
+          password: 'correct horse 9',
+          ageConfirmed: true,
+        })
         .expect(400);
     }
     await api()
       .post('/api/auth/signup/complete')
-      .send({ email: guess, code, displayName: 'Guess', password: 'correct horse 9' })
+      .send({
+        email: guess,
+        code,
+        displayName: 'Guess',
+        password: 'correct horse 9',
+        ageConfirmed: true,
+      })
       .expect(400);
   });
 
@@ -186,10 +237,23 @@ describe('/api/auth', () => {
       name: 'Gina Google',
       picture: 'https://example.com/g.png',
     });
+    // A new account needs the 18+ confirmation; without it nothing is created.
+    for (const body of [{}, { ageConfirmed: false }]) {
+      const asked = await api()
+        .post('/api/auth/google')
+        .send({ credential: 'token-new-1234567890', ...body })
+        .expect(403);
+      expect(asked.body.message).toContain('18 or older');
+      expect(cookieOf(asked)).toBeUndefined();
+    }
+    expect(await db.user.findUnique({ where: { email: newEmail } })).toBeNull();
     const first = await api()
       .post('/api/auth/google')
-      .send({ credential: 'token-new-1234567890' })
+      .send({ credential: 'token-new-1234567890', ageConfirmed: true })
       .expect(200);
+    const created = await db.user.findUnique({ where: { email: newEmail } });
+    expect(created?.ageConfirmedAt).toBeInstanceOf(Date);
+    // Signing in again, or linking Google to an existing account, does not ask.
     expect(first.body.data).toMatchObject({ email: newEmail, displayName: 'Gina Google' });
     const again = await api()
       .post('/api/auth/google')
@@ -216,6 +280,134 @@ describe('/api/auth', () => {
     googleProfiles.set('token-other-1234567890', { sub: `g-${run}-3`, email: linkedEmail });
     await api().post('/api/auth/google').send({ credential: 'token-other-1234567890' }).expect(409);
     await api().post('/api/auth/google').send({ credential: 'token-bad-1234567890' }).expect(401);
+  });
+
+  it('needs the 18+ confirmation to sign up, and keeps the code for another try', async () => {
+    const to = email('age');
+    await api().post('/api/auth/signup/start').send({ email: to }).expect(202);
+    const body = {
+      email: to,
+      code: lastCode(to),
+      displayName: 'Age',
+      password: 'correct horse 9',
+    };
+    for (const ageConfirmed of [undefined, false, 'true', 1]) {
+      const res = await api()
+        .post('/api/auth/signup/complete')
+        .send({ ...body, ageConfirmed })
+        .expect(400);
+      expect(String(res.body.message)).toContain('18 or older');
+    }
+    await api()
+      .post('/api/auth/signup/complete')
+      .send({ ...body, ageConfirmed: true })
+      .expect(201);
+  });
+
+  describe('password reset', () => {
+    const start = (to: string) => api().post('/api/auth/password/start').send({ email: to });
+    const complete = (to: string, code: string | undefined, password = 'new password 42') =>
+      api().post('/api/auth/password/complete').send({ email: to, code, password });
+    const login = (to: string, password: string) =>
+      api().post('/api/auth/login').send({ email: to, password });
+    const otherCode = (code: string) => (code === '000000' ? '111111' : '000000');
+
+    it('sets a new password with an emailed code and signs in', async () => {
+      const to = email('reset');
+      const account = await signUp(to);
+      // Locked out by wrong passwords, as someone who forgot theirs may be.
+      for (let i = 0; i < 10; i += 1) await login(to, 'wrong password').expect(401);
+      await login(to, 'correct horse 9').expect(429);
+
+      const asked = await start(` ${to.toUpperCase()} `).expect(202);
+      expect(asked.body.data).toMatchObject({ expiresInSeconds: 600, resendAfterSeconds: 60 });
+      const code = lastCode(to)!;
+      await start(to).expect(429);
+      const bad = await complete(to, otherCode(code)).expect(400);
+      expect(bad.body.message).toContain('4 tries left');
+      await complete(to, code, 'short').expect(400);
+
+      const done = await complete(to, code).expect(200);
+      expect(done.body.data).toEqual(account.body.data);
+      await api().get('/api/auth/me').set('Cookie', cookieOf(done)!).expect(200);
+      await login(to, 'correct horse 9').expect(401);
+      await login(to, 'new password 42').expect(200);
+      await complete(to, code, 'another password').expect(400);
+    });
+
+    it('gives the same reply for addresses without a password, and their code never works', async () => {
+      const known = email('reset-known');
+      await signUp(known);
+      const googleOnly = email('reset-google');
+      await db.user.create({
+        data: { email: googleOnly, displayName: 'G', googleSub: `g-${run}-reset` },
+      });
+      const unknown = email('reset-unknown');
+      const replies = [];
+      for (const to of [known, googleOnly, unknown]) {
+        replies.push((await start(to).expect(202)).body);
+      }
+      expect(replies[1]).toEqual(replies[0]);
+      expect(replies[2]).toEqual(replies[0]);
+      for (const to of [googleOnly, unknown]) {
+        expect(sent.filter((m) => m.to === to)).toEqual([{ to, noPassword: true }]);
+        await complete(to, '123456').expect(400);
+        await start(to).expect(429);
+      }
+      expect((await db.user.findUnique({ where: { email: googleOnly } }))?.passwordHash).toBeNull();
+      expect(await db.user.findUnique({ where: { email: unknown } })).toBeNull();
+      await start(`zz-auth-${run}@gmail.com`).expect(400);
+    });
+
+    it('keeps sign-up codes and reset codes apart', async () => {
+      const to = email('reset-apart');
+      await signUp(to);
+      await start(to).expect(202);
+      const code = lastCode(to)!;
+      // Someone else typing this address into sign-up must not cancel the reset code.
+      await db.emailVerification.updateMany({
+        where: { email: to, purpose: 'SIGN_UP' },
+        data: { createdAt: new Date(Date.now() - 5 * 60_000) },
+      });
+      await api().post('/api/auth/signup/start').send({ email: to }).expect(202);
+      expect(sent.at(-1)).toEqual({ to, registered: true });
+      await complete(to, code).expect(200);
+
+      const fresh = email('reset-signup-code');
+      await api().post('/api/auth/signup/start').send({ email: fresh }).expect(202);
+      await complete(fresh, lastCode(fresh)).expect(400);
+    });
+
+    it('allows 5 tries even when they are sent at the same time', async () => {
+      const to = email('reset-guess');
+      await signUp(to);
+      await start(to).expect(202);
+      const code = lastCode(to)!;
+      const tries = await Promise.all(
+        Array.from({ length: 30 }, () => complete(to, otherCode(code))),
+      );
+      expect(tries.every((res) => res.status === 400)).toBe(true);
+      const counted = tries.map((res) => res.body.message).filter((m) => / left\.$/.test(m));
+      expect(counted.sort()).toEqual([
+        'That code is not right. 1 try left.',
+        'That code is not right. 2 tries left.',
+        'That code is not right. 3 tries left.',
+        'That code is not right. 4 tries left.',
+      ]);
+      await complete(to, code).expect(400);
+      await login(to, 'correct horse 9').expect(200);
+    });
+
+    it('expires codes after 10 minutes', async () => {
+      const to = email('reset-late');
+      await signUp(to);
+      await start(to).expect(202);
+      await db.emailVerification.updateMany({
+        where: { email: to, purpose: 'PASSWORD_RESET' },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      await complete(to, lastCode(to)).expect(400);
+    });
   });
 
   describe('PATCH /api/users/me', () => {

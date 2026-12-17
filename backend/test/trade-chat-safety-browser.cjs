@@ -82,12 +82,16 @@ module.exports = async function tradeChatSafety({ a, b, c, db, web, tradeId }) {
       0,
     );
     assert.equal((await sendTrade(c, { itemId: af.lot })).status(), 201);
+    const notices = () =>
+      db.notification.count({ where: { tradeRequestId: tradeId, type: 'MESSAGE_RECEIVED' } });
+    const beforeBlockedSend = await notices();
     assert.equal(
       (
         await b.ctx.request.post(web + path + '/messages', { data: { content: 'blocked message' } })
       ).status(),
       409,
     );
+    assert.equal(await notices(), beforeBlockedSend);
     const history = await b.ctx.request.get(web + path + '/messages');
     assert.equal(history.status(), 200);
     assert((await history.json()).data.items.length > 0);

@@ -18,9 +18,11 @@
 | -------------- | ------------------------------------ | -------- | ------------ | ------------------------------------------------------------------------------- | ------------------------------------------------------------------ |
 | 公共           | `GET /health`                        | 公开     | 已实现       | 无                                                                              | 200 {status:"ok",database:"connected"}，连库 SELECT 1              |
 | Pony           | `POST /auth/signup/start`            | 公开     | 已实现       | {email}，非 Gmail 邮箱                                                          | 202 {message,expiresInSeconds,resendAfterSeconds}，发送 6 位验证码 |
-| Pony           | `POST /auth/signup/complete`         | 公开     | 已实现       | {email,code,displayName,password}                                               | 201 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/signup/complete`         | 公开     | 已实现       | {email,code,displayName,password,ageConfirmed}，ageConfirmed 必须为 true        | 201 Session，写 HttpOnly Cookie                                    |
 | Pony           | `POST /auth/login`                   | 公开     | 已实现       | {email,password}                                                                | 200 Session，写 HttpOnly Cookie                                    |
-| Pony           | `POST /auth/google`                  | 公开     | 已实现       | {credential}，Google 按钮返回的 ID token                                        | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/google`                  | 公开     | 已实现       | {credential,ageConfirmed?}，credential 为 Google 按钮返回的 ID token            | 200 Session，写 HttpOnly Cookie                                    |
+| Pony           | `POST /auth/password/start`          | 公开     | 已实现       | {email}，非 Gmail 邮箱                                                          | 202 {message,expiresInSeconds,resendAfterSeconds}，发送 6 位验证码 |
+| Pony           | `POST /auth/password/complete`       | 公开     | 已实现       | {email,code,password}                                                           | 200 Session，写 HttpOnly Cookie                                    |
 | Pony           | `GET /auth/me`                       | 会话     | 已实现       | 无                                                                              | 200 Session，从 users 表读取                                       |
 | Pony           | `POST /auth/logout`                  | 公开     | 已实现       | 无                                                                              | 200 {ok:true}，清 Cookie                                           |
 | hxin392        | `PATCH /users/me`                    | 本人     | 已实现       | {displayName}                                                                   | 200 Session，更新本人昵称                                          |
@@ -34,7 +36,7 @@
 | Nora           | `PATCH /collections/:id`             | 本人     | Out of Scope | name?, description?                                                             | 200 Collection                                                     |
 | Nora           | `DELETE /collections/:id`            | 本人     | Out of Scope | 无                                                                              | 204 归档；活跃请求冲突规则 Pending                                 |
 | Nora           | `GET /items`                         | 本人     | 已实现       | tradeableOnly?, setCode?, finish?, condition?, cursor?, limit?                  | 200 Page<ItemWithCard>                                             |
-| Nora           | `GET /items/:id`                     | 本人     | Planned      | 批次 ID                                                                         | 200 Item                                                           |
+| Nora           | `GET /items/:id`                     | 本人     | 已实现       | 批次 ID                                                                         | 200 ItemWithCard; 别人的、已归档或不存在返回 404                   |
 | Nora           | `POST /items`                        | 本人     | 已实现       | cardId、quantity；可选字段见下文                                                | 201 新建或 200 累加，均返回 ItemWithCard                           |
 | Nora           | `PATCH /items/:id`                   | 本人     | 已实现       | cardId、可变属性、数量、交换数量、印次已确认、组牌中或购入价与币种（null 清空） | 200 ItemWithCard；冲突规则见下文，均为 409                         |
 | Nora           | `DELETE /items/:id`                  | 本人     | 已实现       | 无                                                                              | 204 归档；有已接受交易时 409                                       |
@@ -152,7 +154,7 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 - `GET /auth/me` 读取当前账号。`PATCH /users/me` 只接受 JSON `{"displayName":"  Maya Chen  "}`。服务端去除首尾空白后校验 1–80 个字符，成功返回 `200` 和更新后的 Session，例如 `{"data":{"id":"<本人 UUID>","email":"maya@example.test","displayName":"Maya Chen","avatarUrl":null},"message":"ok"}`。
 - 用户 ID 取自已验证的 JWT。缺少会话、会话失效或账号不存在返回 401。缺少昵称、空白、非字符串、超长或携带额外字段（包括 id、userId、email 和 locationOptIn）返回 400。重复提交同一有效昵称返回 200。更新不会改变区域和位置共享设置。
 - `GET /users/me/location` 读取当前区域与授权状态。`PATCH /users/me/location` 只更新提交的位置字段。清除区域传 `areaId: null`，同时须确保共享已关闭。区域不存在或未选区域开启共享返回 400。
-- `GET /areas` 需要会话。q 最多 100 字符，limit 为 1–50，默认 20。返回数组，按城市与名称排序。只有带区域的账号可在 Profile 中开启共享，区域选择仍等待 Area Picker。
+- `GET /areas` 需要会话。q 最多 100 字符，limit 为 1–50，默认 20。返回数组，按城市与名称排序。只有带区域的账号可在 Profile 中开启共享，区域在 Profile 的 Area Picker 中选择。
 - 可在独立测试数据库运行 `npm run test:auth` 验证改名、会话、首页、账号隔离与位置回归。Bruno 的 `updateProfile` 在登录后使用测试账号执行。
 
 ## 登录与身份
@@ -161,6 +163,8 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 
 - Google：前端用 Google Identity Services 按钮取得 ID token，`POST /auth/google` 用 `google-auth-library` 校验签名、有效期和受众（`GOOGLE_CLIENT_ID`），并要求 Google 已确认邮箱。先按 google_sub 查找账号；找不到时按邮箱查找并绑定 google_sub；仍找不到则新建账号，昵称取 Google 名称，头像取 Google 头像，无密码。同一邮箱已绑定其他 Google 账号时返回 409。服务器未配置 `GOOGLE_CLIENT_ID` 时返回 503。
 - 邮箱注册（非 Gmail）：`signup/start` 对 gmail.com、googlemail.com 返回 400 并提示改用 Google。验证码为 6 位数字，10 分钟内有效，只保存 HMAC 哈希；新验证码使旧验证码失效；同一邮箱 60 秒内重复请求或一小时超过 5 次返回 429。已注册的邮箱收到“请直接登录”的邮件而不是验证码，响应与未注册时相同，避免暴露注册情况。`signup/complete` 校验验证码，错误时提示剩余次数，满 5 次作废；验证码过期、已用或被取代返回 400；邮箱已被注册返回 409。昵称 1–80 字符，密码 8–128 字符，用 Node scrypt 存为 `scrypt:salt:hex`。
+- 找回密码（2026-12-15 团队同意，仅限邮箱密码账号）：`password/start` 与 `signup/start` 的规则相同（Gmail 返回 400，10 分钟有效，60 秒内重复或一小时超过 5 次返回 429），但两种验证码分开保存和计数，不能混用。没有密码的邮箱（未注册或仅用 Google 登录）收到说明邮件而不是验证码，响应相同，避免暴露注册情况。`password/complete` 校验验证码后保存新密码、清除该邮箱的登录失败计数并直接登录；验证码错误、过期、已用或被取代返回 400，满 5 次作废。新密码 8–128 字符。JWT 不保存在服务端，所以其他设备上已有的登录会保留到 Cookie 中的 JWT 过期（默认 7 天）。
+- 年满 18 岁确认（2026-12-15 团队同意）：只在新建账号时要求，确认时间写入 users.age_confirmed_at。`signup/complete` 缺少 `ageConfirmed: true` 时返回 400，验证码不受影响。`POST /auth/google` 只有在需要新建账号且缺少 `ageConfirmed: true` 时返回 403，前端让用户勾选后用同一 credential 重试；已有账号登录不受影响，也不补问。
 - 邮箱密码登录：邮箱不区分大小写。密码错误、账号不存在或仅有 Google 登录统一返回 401 “Email or password is incorrect”。同一邮箱 15 分钟内失败 10 次后返回 429（计数保存在单个 API 进程内存中）。
 - 邮件：配置 `SMTP_URL`（例如 `smtp://user:pass@host:587`）和可选的 `MAIL_FROM` 后通过 SMTP 发送；开发和测试环境未配置时把邮件内容打印到 API 日志，生产环境未配置时返回 503。
 - `GET /auth/me` 从 users 表读取 Session；sub 不是 UUID 或用户已删除时返回 401。HTTP 集成测试在 `backend/` 运行 `npm run test:auth`，Google 校验和发信使用测试替身。
@@ -186,7 +190,20 @@ PENDING 时卡主可接受或拒绝，请求人可取消。交易双方分别提
 - Pony 的卡牌详情与印刷列表均已通过 search 的 oracleId 模式工作。旧草案中的独立 GET /cards/:id、GET /cards/:id/printings 已被此方案替代，不计入服务端路由。卡牌日期采用当前 UTC 零点 ISO 格式，未承诺价格字段。
 - Wishlist Service 允许空的 card，现有前端 WishlistItem 将 card 声明为必填对象。Pony 需统一空值处理。
 - Trade 列表当前没有 latestMessage 或 latestMessageAt。聊天历史可单独读取，聊天列表摘要由 Huanyu 对接。当前仅 ACCEPTED 允许参与者发消息；其他状态返回 409，非参与者返回 404。单方确认后共享状态仍为 ACCEPTED，双方确认后转为 COMPLETED。
-- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。collectionId 为可选扩展字段。显式传入时必须属于当前用户且未归档，其他用户的、已归档或不存在的 ID 均返回 404。省略时按 createdAt 升序使用本人的第一个未归档收藏夹；没有活动夹时尝试创建 My collection。首次并发写入和已归档默认夹同名的实测例外见 [Known Issues](known-issues.md)。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。所有 items 接口按会话 UUID 隔离。
+- `POST /items` 接受 cardId（UUID）、quantity（1–9999）；可选 collectionId、tradeQuantity（0–quantity）、condition、finish、language、printingConfirmed、inDeck、purchasePrice（数字字符串）和 currency（3 字符，购入价与币种成对提供）。collectionId 为可选扩展字段。显式传入时必须属于当前用户且未归档，其他用户的、已归档或不存在的 ID 均返回 404。省略时按 createdAt 升序使用本人的第一个未归档收藏夹； 没有活动夹时创建 My collection；同一账号并发首次写入只会建出一个，其余请求使用它。唯一的 My collection 已归档时返回 409。相同收藏夹、印次、工艺、品相、语言的活动批次累加数量并返回 200，新批次返回 201；均包含 card。无会话返回 401，非法数量或价格组合返回 400，卡牌或可用收藏夹不存在返回 404。所有 items 接口按会话 UUID 隔离。
 - `PATCH /items/:id` 只改传入的字段；language、purchasePrice、currency 传 null 表示清空，购入价与币种按修改后的结果成对校验。只降低 quantity 时 tradeQuantity 随之降到 quantity。空 body 返回 400；非本人、已归档或卡牌不存在返回 404；改成本人已有的同一印次、存在已接受交易时修改 cardId/finish/condition/language、或 tradeQuantity 低于已接受交易数，均返回 409。与 trades 接受请求使用同一行锁（FOR NO KEY UPDATE）。
 - `DELETE /items/:id` 归档并返回 204；存在已接受交易时返回 409。待处理请求保留，itemUnavailable 为 true，再接受返回 409。归档后可再次添加同一印次。
 - 登录已接入数据库用户（Google 与邮箱验证码注册）。[本轮集成报告](integration-report.md)覆盖浏览器密码登录，未验证真实 Google 身份提供方。
+
+## Sprint 2 · #192 消息与通知
+
+以下路径均以 `/api` 为前缀，使用现有 JWT Cookie 和 `{"data":...,"message":"ok"}`。仅返回当前账号的数据。完整字段见 [Inbox](issue-192-inbox.md)。
+
+- `GET /dashboard/summary` 保留 openRequests（双方 PENDING 和 ACCEPTED），新增 incomingPendingRequests、outgoingPendingRequests、unreadMessages、unreadTradeEvents。
+- `GET /dashboard/activity?tradeIds=<uuid>,<uuid>` 返回上述五项计数、viewerId 和 conversations。可省略 tradeIds，最多 50 个不同 UUID，忽略非参与会话。示例会话 `{"tradeRequestId":"<uuid>","unreadCount":0,"firstUnreadMessageId":null}`。
+- `GET /trades/requests/:id/messages` 保留 before 和 limit。includeReadState=true 增加 unread，unreadOnly=true 只查本人收到的未读消息并包含 unread。GET 不更新已读时间。
+- `PATCH /trades/requests/:id/messages/read` 提交 `{"messageIds":["<uuid>"]}`，同一交易中对方发送的 1–100 个不同 ID，整批校验，返回 `{"tradeRequestId":"<uuid>","updatedCount":1}`。同步标记对应消息通知。
+- `GET /notifications` 支持 unreadOnly、cursor、limit（默认 20，上限 100），返回 viewerId、items、nextCursor、unreadTotal 和 unreadTradeEvents。每项含 id、type、tradeRequestId、messageId、createdAt、readAt、actor.displayName 和 tradeRequest.cardName。游标必须沿用原过滤条件。
+- `PATCH /notifications/:id/read` 和 `PATCH /notifications/read-all` 提交 `{}`，分别返回 `{"id":"<uuid>","readAt":"<ISO timestamp>"}` 和 `{"updatedCount":1}`。通知已读不改变正文或交易状态。铃铛只计交易事件，消息角标独立。
+
+上述三个 PATCH 需携带 X-Expected-User-Id（当前用户 UUID），用于检测切换账号。成功 200，参数或头格式错误 400，未登录 401，资源不存在或无权访问 404，账号不匹配 409。重复确认已读不会重复计数。

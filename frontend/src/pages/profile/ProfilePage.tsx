@@ -6,19 +6,23 @@ import {
   getTradeStats,
   updateDisplayName,
   updateLocation,
+  uploadAvatar,
+  removeAvatar,
   type LocationSettings,
 } from '../../api/profile';
 import { ApiError } from '../../api/client';
 import { useAuth } from '../../auth/AuthContext';
 import { FormError, problemText } from '../../auth/AuthUi';
 import { Icon } from '../../components/Icons';
+import { AvatarDialog } from './AvatarDialog';
+import { AreaPicker } from './AreaPicker';
 
 const panel = 'glass-panel min-w-0 rounded-[22px] p-5 sm:p-6';
 const heading = 'font-display text-xl font-bold tracking-tight';
 
-function ProfileAvatar({ user }: { user: SessionUser }) {
+function ProfileAvatar({ user, large = false }: { user: SessionUser; large?: boolean }) {
   const [failed, setFailed] = useState(false);
-  const size = 'h-16 w-16 shrink-0 rounded-full';
+  const size = (large ? 'h-36 w-36' : 'h-16 w-16') + ' shrink-0 rounded-full';
   return user.avatarUrl && !failed ? (
     <img
       className={size + ' object-cover'}
@@ -33,7 +37,8 @@ function ProfileAvatar({ user }: { user: SessionUser }) {
       translate="no"
       className={
         size +
-        ' grid place-items-center bg-gradient-to-br from-[#9483ff] to-[#6654d9] font-display text-2xl font-bold text-white'
+        ' grid place-items-center bg-gradient-to-br from-[#9483ff] to-[#6654d9] font-display font-bold text-white ' +
+        (large ? 'text-5xl' : 'text-2xl')
       }
     >
       {Array.from(user.displayName.trim() || user.email)[0]?.toUpperCase() ?? '?'}
@@ -58,7 +63,10 @@ function ProfileForm({ user }: { user: SessionUser }) {
   const [area, setArea] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const [busy, setBusy] = useState<'name' | 'save' | 'logout' | null>(null);
+  const [busy, setBusy] = useState<'name' | 'save' | 'logout' | 'avatar' | 'area' | null>(null);
+  const [avatarOpen, setAvatarOpen] = useState(false);
+  const [avatarError, setAvatarError] = useState<string | null>(null);
+  const [avatarSaved, setAvatarSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [logoutError, setLogoutError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -118,7 +126,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
   const invalid = !trimmedName
     ? 'Enter a display name.'
     : length > DISPLAY_NAME_MAX
-      ? 'Use no more than 80 characters.'
+      ? `Use no more than ${DISPLAY_NAME_MAX} characters.`
       : '';
   const leaving = busy === 'logout';
   const changed = settings && sharing !== settings.locationOptIn;
@@ -211,6 +219,93 @@ function ProfileForm({ user }: { user: SessionUser }) {
     }
   }
 
+  async function updateAvatar(action: (signal: AbortSignal) => Promise<SessionUser>) {
+    if (busy || pending.current) return false;
+    const controller = new AbortController();
+    pending.current = controller;
+    const { signal } = controller;
+    setBusy('avatar');
+    setAvatarError(null);
+    setAvatarSaved(false);
+    try {
+      const session = await getSession(signal);
+      if (signal.aborted) return false;
+      if (session.id !== user.id) {
+        retry();
+        return false;
+      }
+      const updated = await action(signal);
+      if (signal.aborted) return false;
+      if (updated.id !== user.id) {
+        retry();
+        return false;
+      }
+      signedIn(updated);
+      setAvatarSaved(true);
+      return true;
+    } catch (problem) {
+      if (signal.aborted) return false;
+      if (problem instanceof ApiError && problem.status === 401) retry();
+      else setAvatarError(problemText(problem));
+      return false;
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(null);
+    }
+  }
+
+  async function saveArea(areaId: string) {
+    if (busy || pending.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    pending.current = controller;
+    setBusy('area');
+    setSaved(false);
+    setError(null);
+    try {
+      // Same check as save(): the location response has no user id.
+      // 和 save() 一样先确认身份：位置接口的返回里没有用户 id。
+      const session = await getSession(signal);
+      if (signal.aborted) return;
+      if (session.id !== user.id) {
+        retry();
+        return;
+      }
+      const result = await updateLocation({ areaId }, signal);
+      if (signal.aborted) return;
+      if (result.areaId !== areaId) {
+        setError('Could not confirm the new area. Please try again.');
+        return;
+      }
+      // Reload so the area name and the sharing switch come from the server.
+      // 重新加载，区域名和共享开关都以服务器为准。
+      setSettings(null);
+      setArea(null);
+      setAttempt((value) => value + 1);
+    } catch (problem) {
+      if (signal.aborted) return;
+      if (problem instanceof ApiError && problem.status === 401) retry();
+      else setError(problemText(problem));
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(null);
+    }
+  }
+
+  async function changeAvatar(image: Blob) {
+    if (await updateAvatar((signal) => uploadAvatar(image, signal))) setAvatarOpen(false);
+  }
+
+  async function deleteAvatar() {
+    if (await updateAvatar((signal) => removeAvatar(signal))) setAvatarOpen(false);
+  }
+
+  function openAvatarDialog() {
+    setAvatarError(null);
+    setAvatarSaved(false);
+    setAvatarOpen(true);
+  }
+
   async function logout() {
     if (busy || pending.current) return;
     pending.current = new AbortController();
@@ -234,7 +329,32 @@ function ProfileForm({ user }: { user: SessionUser }) {
             Personal Information
           </h2>
           <div className="my-6 flex items-center gap-4 border-b border-line pb-6">
-            <ProfileAvatar key={user.avatarUrl} user={user} />
+            <button
+              type="button"
+              onClick={openAvatarDialog}
+              disabled={!!busy}
+              aria-label="Change profile photo"
+              className="relative shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-violet-bright disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <ProfileAvatar key={user.avatarUrl} user={user} />
+              <span
+                aria-hidden="true"
+                className="absolute -bottom-1 -right-1 grid h-7 w-7 place-items-center rounded-full border-2 border-[#0b0c11] bg-[#7058e5] text-white"
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  className="h-3.5 w-3.5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 20h9" />
+                  <path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+              </span>
+            </button>
             <div className="min-w-0">
               <p translate="no" className="break-words text-lg font-bold">
                 {user.displayName}
@@ -245,6 +365,9 @@ function ProfileForm({ user }: { user: SessionUser }) {
               <p className="mt-1 text-sm text-muted">
                 Reported no-shows: {noShowCount ?? 'Loading…'}
               </p>
+              <div role="status" className="text-sm text-violet-bright">
+                {avatarSaved && !avatarOpen && <span className="mt-1 block">Photo updated.</span>}
+              </div>
             </div>
           </div>
           <div className="flex items-baseline justify-between gap-3">
@@ -335,7 +458,6 @@ function ProfileForm({ user }: { user: SessionUser }) {
               </p>
             ) : (
               <>
-                {/* Insert Nora's AreaPicker here once it is part of sprint2. */}
                 <div className="mt-5 flex items-center gap-3">
                   <Icon name="mapPin" className="h-5 w-5 shrink-0 text-violet-bright" />
                   <div className="min-w-0">
@@ -345,7 +467,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
                         {settings.areaId ? (area ?? 'Loading area…') : 'No area selected'}
                       </span>
                     </p>
-                    <p className="mt-1 text-sm text-muted">Area selection isn’t available yet.</p>
+                    <AreaPicker currentId={settings.areaId} busy={!!busy} save={saveArea} />
                   </div>
                 </div>
                 <div className="mb-3 mt-5 flex items-center justify-between gap-3 border-t border-line pt-5">
@@ -462,6 +584,16 @@ function ProfileForm({ user }: { user: SessionUser }) {
           </section>
         </div>
       </div>
+      <AvatarDialog
+        open={avatarOpen}
+        onClose={() => setAvatarOpen(false)}
+        current={<ProfileAvatar key={user.avatarUrl} user={user} large />}
+        hasPhoto={!!user.avatarUrl}
+        busy={busy === 'avatar'}
+        error={avatarError}
+        onUpload={(image) => void changeAvatar(image)}
+        onRemove={() => void deleteAvatar()}
+      />
     </div>
   );
 }

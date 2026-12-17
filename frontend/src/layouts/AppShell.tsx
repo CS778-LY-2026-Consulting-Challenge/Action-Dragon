@@ -1,9 +1,12 @@
+import { ActivityProvider, Badge, useActivity } from '../activity/Activity';
+import { Icon } from '../components/Icons';
 import { useEffect, useRef } from 'react';
 import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import { useHealth } from '../hooks/useHealth';
 import { LoadingState, ErrorState } from '../components/States';
 import { useAuth } from '../auth/AuthContext';
 import { AccountMenu } from '../auth/AccountMenu';
+import { SiteFooter } from '../components/SiteFooter';
 const groups = [
   {
     name: 'Workspace',
@@ -29,6 +32,16 @@ const groups = [
   },
 ];
 export function AppShell() {
+  const { user } = useAuth();
+  return (
+    <ActivityProvider key={user?.id ?? 'guest'}>
+      <Shell />
+    </ActivityProvider>
+  );
+}
+
+function Shell() {
+  const { data, stale } = useActivity();
   const health = useHealth();
   const auth = useAuth();
   const mainRef = useRef<HTMLElement>(null);
@@ -84,6 +97,20 @@ export function AppShell() {
               <ErrorState retry={health.retry} />
             )}
           </div>
+          {signedIn && (
+            <Link
+              to="/notifications"
+              className="inline-flex items-center rounded-xl p-1 hover:bg-white/10"
+              aria-label={
+                'Notifications' +
+                (data ? ', ' + data.unreadTradeEvents + ' unread trade updates' : '') +
+                (stale ? ', counts unavailable' : '')
+              }
+            >
+              <Icon name="bell" className="h-5 w-5" />
+              <Badge count={data?.unreadTradeEvents} label="unread trade updates" />
+            </Link>
+          )}
           <AccountMenu />
         </div>
       </header>
@@ -101,6 +128,9 @@ export function AppShell() {
                     className={({ isActive }) => (isActive ? 'active' : '')}
                   >
                     {name}
+                    {path === '/chats' && (
+                      <Badge count={data?.unreadMessages} label="unread messages" />
+                    )}
                   </NavLink>
                 ))}
               </div>
@@ -118,6 +148,7 @@ export function AppShell() {
           )}
         </main>
       </div>
+      <SiteFooter />
     </div>
   );
 }

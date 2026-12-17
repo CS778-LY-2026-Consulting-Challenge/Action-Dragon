@@ -120,7 +120,7 @@ async function main() {
         deliver = null;
       }
       const signup = await ctx.request.post(web + '/api/auth/signup/complete', {
-        data: { email, displayName, password, code },
+        data: { email, displayName, password, code, ageConfirmed: true },
       });
       assert.equal(signup.status(), 201);
       const { data: user } = await signup.json();
@@ -138,12 +138,14 @@ async function main() {
       );
       const me = await ctx.request.get(web + '/api/auth/me');
       assert.equal((await me.json()).data.id, user.id);
-      return { ctx, page, user };
+      return { ctx, page, user, password };
     }
     const a = await register('A'),
       b = await register('B'),
       c = await register('C');
     assert.equal(new Set([a.user.id, b.user.id, c.user.id]).size, 3);
+    const inbox = require('./inbox-browser.cjs');
+    await inbox.profile({ c, web });
     const card = await db.cardCatalog.findFirstOrThrow();
     const binder = await db.collection.create({
       data: { userId: b.user.id, name: 'Browser binder' },
@@ -156,6 +158,7 @@ async function main() {
     });
     assert.equal(created.status(), 201);
     const { data: trade } = await created.json();
+    await inbox.pending({ b, web, trade });
     const accepted = await b.ctx.request.patch(web + '/api/trades/requests/' + trade.id, {
       data: { status: 'ACCEPTED' },
     });
@@ -227,8 +230,45 @@ async function main() {
       await receiver.page.locator('[data-message="' + data.id + '"]').waitFor();
       return data.id;
     }
-    const first = await exchange(a, b, 'Browser A to B'),
-      second = await exchange(b, a, 'Browser B to A');
+    const first = await exchange(a, b, 'Browser A to B');
+    assert.equal(listReads, 0);
+    assert(detailReads >= 2);
+    // Simulate an unfocused receiver independently of headless tab scheduling.
+    await a.page.evaluate(() => {
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+      window.dispatchEvent(new Event('blur'));
+    });
+    const second = await exchange(b, a, 'Browser B to A');
+    const readAt = async () =>
+      (await db.message.findUniqueOrThrow({ where: { id: second } })).readAt;
+    await delay(900);
+    assert.equal(await readAt(), null);
+    await a.page.goto(web + '/notifications');
+    await a.page.getByText('New message', { exact: false }).first().waitFor();
+    const allRead = a.page.waitForResponse(
+      (r) =>
+        new URL(r.url()).pathname === '/api/notifications/read-all' &&
+        r.request().method() === 'PATCH',
+    );
+    await a.page.getByRole('button', { name: 'Mark all notifications as read' }).click();
+    assert.equal((await allRead).status(), 200);
+    assert.equal(await readAt(), null);
+    await a.page.goto(web + '/chats');
+    await a.page
+      .locator('main a[href="/trades/' + trade.id + '/chat"]')
+      .getByText('1 unread messages')
+      .waitFor({ state: 'attached' });
+    await a.page.bringToFront();
+    const confirmed = a.page.waitForResponse(
+      (r) => new URL(r.url()).pathname === history + '/read' && r.request().method() === 'PATCH',
+    );
+    await a.page.locator('main a[href="/trades/' + trade.id + '/chat"]').click();
+    await a.page.locator('[data-message="' + second + '"]').scrollIntoViewIfNeeded();
+    assert.equal((await confirmed).status(), 200);
+    assert.ok(await readAt());
+    console.log(
+      'PASS #192 focus guard, notification-only read-all and visible chat acknowledgement',
+    );
     await a.page.reload();
     for (const id of [first, second]) await a.page.locator('[data-message="' + id + '"]').waitFor();
     const saved = await db.message.findMany({
@@ -251,8 +291,12 @@ async function main() {
       404,
     );
     assert.equal(await db.message.count({ where: { tradeRequestId: trade.id } }), historyCount + 2);
-    assert.equal(listReads, 0);
-    assert(detailReads >= 2);
+
+    await b.page.goto(web + '/chats');
+    await inbox.inbox({ a, b, c, web, trade, history, room, db });
+    if (process.env.AD_BACKGROUND_TEST)
+      await require(process.env.AD_BACKGROUND_TEST)({ web, b, a, room, history, db });
+    await b.page.goto(room);
     // Separate request: keep the original chat open for the polling/logout checks below.
     // B adds a distinct printing lot via the actual dialog. C requests it by its returned ID.
     const ownerPage = await b.ctx.newPage();
@@ -326,6 +370,7 @@ async function main() {
     );
     await require('./trade-summary-browser.cjs')({ db, web, requester: a, owner: b });
     await require('./trade-chat-safety-browser.cjs')({ a, b, c, db, web, tradeId: trade.id });
+    await b.page.bringToFront();
     await require('./chat-stability.cjs')({ a, b, c, web, tradeId: trade.id, itemId: item.id });
     await c.page.goto(web + '/chats?preview=1');
     await c.page.getByText('Developer preview · Sample data').waitFor();
@@ -346,6 +391,6 @@ async function main() {
   }
 }
 main().catch((error) => {
-  console.error(error.message);
+  console.error(error.stack);
   process.exitCode = 1;
 });

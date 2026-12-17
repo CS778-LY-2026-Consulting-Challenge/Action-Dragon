@@ -16,6 +16,7 @@ export interface Dashboard {
   }[];
 }
 export interface Message {
+  unread?: boolean;
   id: string;
   tradeRequestId: string;
   senderId: string;

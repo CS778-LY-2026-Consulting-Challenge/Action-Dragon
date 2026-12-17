@@ -6,6 +6,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { eventFor, notify } from '../notifications/events';
 import { Prisma, TradeStatus } from '@prisma/client';
 import { PrismaService } from '@/prisma/prisma.service';
 import { ListTradeRequestsDto } from './dto/list-trade-requests.dto';
@@ -398,6 +399,8 @@ export class TradesService {
         const row = data
           ? await tx.tradeRequest.update({ ...args, data })
           : await tx.tradeRequest.findUniqueOrThrow(args);
+        const type = eventFor(trade.status, row.status);
+        if (type) await notify(tx, trade, row.id, id, { type });
         return tradeView(row, id);
       },
       { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
@@ -462,6 +465,9 @@ export class TradesService {
             throw new ConflictException('This offer changed. Review the latest cards and prices.');
           }
         }
+        await notify(tx, { requesterId: requester.id, ownerId }, tradeId, requester.id, {
+          type: 'TRADE_REQUESTED',
+        });
         return view;
       });
     } catch (error) {

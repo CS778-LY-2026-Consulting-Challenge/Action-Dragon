@@ -306,6 +306,12 @@ describe('/api/trades/requests', () => {
     await patch(id, status, cancelling ? ownerId : requesterId).expect(403);
     await patch(id, status, otherRequesterId).expect(404);
     const response = await patch(id, status, actor).expect(200);
+    expect(
+      await db.notification.findMany({
+        where: { tradeRequestId: id, type: { not: 'TRADE_REQUESTED' } },
+        select: { type: true, recipientId: true },
+      }),
+    ).toEqual([{ type: 'TRADE_' + status, recipientId: cancelling ? ownerId : requesterId }]);
     expect(response.body.data).toMatchObject({
       id,
       status,
@@ -1028,12 +1034,20 @@ describe('/api/trades/requests', () => {
     ];
     const { id, items: saved } = (await post({ items }, requesterId).expect(201)).body.data;
     expect(saved).toMatchObject(items);
+    const events = (tradeRequestId: string) =>
+      db.notification.findMany({
+        where: { tradeRequestId },
+        select: { type: true, recipientId: true },
+      });
+    expect(await events(id)).toEqual([{ type: 'TRADE_REQUESTED', recipientId: ownerId }]);
     await post({ itemId: second.id }, requesterId).expect(409);
     const competing = await pending(second.id, otherRequesterId);
     await patch(id, 'ACCEPTED', ownerId).expect(200);
     await patch(competing, 'ACCEPTED', ownerId).expect(409);
     expect((await detail(competing, ownerId)).body.data.itemUnavailable).toBe(true);
     await patch(id, 'COMPLETED', ownerId).expect(200);
+    expect(await events(competing)).toHaveLength(1);
+    expect(await events(id)).toHaveLength(2);
     // The second lot cannot fit. Even the first lot must stay with its owner.
     const full = await db.item.create({
       data: { collectionId: requesterCollectionId, cardId: replacementCardId, quantity: 9998 },
@@ -1048,6 +1062,7 @@ describe('/api/trades/requests', () => {
         where: { collectionId: requesterCollectionId, cardId, language: 'it' },
       }),
     ).toBe(0);
+    expect(await events(id)).toHaveLength(2);
     await db.item.update({ where: { id: full.id }, data: { quantity: 9997 } });
     await patch(id, 'COMPLETED', requesterId).expect(200);
     await patch(id, 'COMPLETED', requesterId).expect(200);
@@ -1059,6 +1074,9 @@ describe('/api/trades/requests', () => {
       archivedAt: expect.any(Date),
       tradeQuantity: 0,
     });
+    expect((await events(id)).filter((e) => e.type === 'TRADE_COMPLETED')).toEqual([
+      { type: 'TRADE_COMPLETED', recipientId: ownerId },
+    ]);
     expect(await db.item.findUniqueOrThrow({ where: { id: full.id } })).toMatchObject({
       quantity: 9999,
     });

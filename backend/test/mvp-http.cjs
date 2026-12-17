@@ -32,11 +32,12 @@ async function run() {
     stdio: 'ignore',
   });
   let requests = 0;
-  async function check(route, status, { cookie, body, method = 'GET' } = {}) {
+  async function check(route, status, { cookie, body, expected, method = 'GET' } = {}) {
     const response = await fetch(base + route, {
       method,
       headers: {
         ...(cookie ? { cookie } : {}),
+        ...(expected ? { 'X-Expected-User-Id': expected } : {}),
         ...(body ? { 'content-type': 'application/json' } : {}),
       },
       body: body ? JSON.stringify(body) : undefined,
@@ -151,6 +152,58 @@ async function run() {
       assert.ok(page.items.some((row) => row.id === sent.id));
       assert.ok(page.items.some((row) => row.id === reply.id));
     }
+    const activity = '/dashboard/activity?tradeIds=' + id(60);
+    const inbox = '/notifications';
+    const ack = (cookie, expected, messageIds, status = 200) =>
+      check(route(60) + '/read', status, {
+        method: 'PATCH',
+        cookie,
+        expected,
+        body: { messageIds },
+      });
+    const note = (path, cookie, expected, status = 200) =>
+      check(inbox + path, status, { method: 'PATCH', cookie, expected, body: {} });
+    await check(activity, 401);
+    await check(inbox, 401);
+    await check('/dashboard/activity?tradeIds=bad', 400, { cookie: A });
+    const aActivity = await check(activity, 200, { cookie: A });
+    const bActivity = await check(activity, 200, { cookie: B });
+    assert.equal(aActivity.unreadMessages, 2);
+    assert.equal(bActivity.unreadMessages, 2);
+    assert.equal(bActivity.conversations[0].unreadCount, 1);
+    assert.equal(bActivity.incomingPendingRequests, 1);
+    assert.equal(aActivity.outgoingPendingRequests, 1);
+    assert.deepEqual((await check(activity, 200, { cookie: C })).conversations, []);
+    const unread = await check(route(60) + '?unreadOnly=true', 200, { cookie: B });
+    assert.deepEqual(
+      unread.items.map((m) => m.id),
+      [sent.id],
+    );
+    assert.equal(unread.items[0].unread, true);
+    assert.equal('readAt' in unread.items[0], false);
+    await ack(B, id(11), [], 400);
+    await ack(B, id(11), [sent.id, sent.id], 400);
+    await ack(B, undefined, [sent.id], 400);
+    await ack(B, id(10), [sent.id], 409);
+    await ack(C, id(12), [sent.id], 404);
+    await ack(B, id(11), [sent.id, id(71)], 404);
+    await ack(B, id(11), [sent.id, reply.id], 404);
+    assert.equal((await check(activity, 200, { cookie: B })).unreadMessages, 2);
+    const bInbox = await check(inbox, 200, { cookie: B });
+    assert.equal(bInbox.unreadTotal, 1);
+    assert.equal(bInbox.unreadTradeEvents, 0);
+    const firstPath = '/' + bInbox.items[0].id + '/read';
+    await note(firstPath, C, id(12), 404);
+    await note('/read-all', B, id(10), 409);
+    assert.equal((await note('/read-all', B, id(11))).updatedCount, 1);
+    assert.equal((await note('/read-all', B, id(11))).updatedCount, 0);
+    assert.equal((await check(activity, 200, { cookie: B })).unreadMessages, 2);
+    const simultaneous = await Promise.all([ack(B, id(11), [sent.id]), ack(B, id(11), [sent.id])]);
+    assert.deepEqual(simultaneous.map((x) => x.updatedCount).sort(), [0, 1]);
+    assert.equal((await check(activity, 200, { cookie: B })).unreadMessages, 1);
+    assert.equal((await ack(A, id(10), [reply.id])).updatedCount, 1);
+    assert.equal((await check(inbox, 200, { cookie: A })).unreadTotal, 0);
+    assert.equal((await check(dash, 200, { cookie: B })).unreadMessages, 1);
     const sameTime = new Date('2090-02-01T00:00:00Z');
     const tied = [];
     for (const content of ['one', 'two']) {
@@ -186,7 +239,7 @@ async function run() {
       waiting.catch(() => {}); // The result is awaited below, including on diagnostic failures.
       let blocked = false;
       for (let i = 0; i < 100; i++) {
-        // The probing transaction stays open while the sender reaches its row lock.
+        // Refresh PostgreSQL's transaction-local activity snapshot before each lock probe.
         await blocker.query('SELECT pg_stat_clear_snapshot()');
         const result = await blocker.query(
           "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND pg_backend_pid()=ANY(pg_blocking_pids(pid)) AND query LIKE '%FOR SHARE%') AS blocked",
@@ -210,9 +263,9 @@ async function run() {
       "select contype::text AS kind,count(*)::int AS count from pg_constraint where connamespace='public'::regnamespace and conrelid <> '_prisma_migrations'::regclass and contype in ('p','f','c') group by contype",
     );
     assert.deepEqual(Object.fromEntries(constraints.map((x) => [x.kind, x.count])), {
-      p: 13,
-      f: 20,
-      c: 13,
+      p: 14,
+      f: 24,
+      c: 15,
     });
     await assert.rejects(
       db.message.create({
@@ -372,7 +425,14 @@ async function run() {
       }
       console.log('PASS settlement', label, 'A/B/C [cards,open]', JSON.stringify(summary));
     }
+    const tradeEvents = async (cookie) =>
+      (await check(inbox, 200, { cookie })).items
+        .filter((n) => n.tradeRequestId === created.id && !n.messageId)
+        .map((n) => n.type)
+        .sort();
     await verifySettlement('pending', false);
+    assert.deepEqual(await tradeEvents(B), ['TRADE_REQUESTED']);
+    assert.equal((await check(activity, 200, { cookie: B })).incomingPendingRequests, 2);
     await change(A, complete, 404);
     await change(C, complete, 409);
     assert.equal((await change(B, { status: 'ACCEPTED' })).status, 'ACCEPTED');
@@ -399,6 +459,8 @@ async function run() {
     await change(B, { status: 'CANCELLED' }, 409);
     await change(B, { venueId: id(2) }, 409);
     await verifySettlement('one receipt + retry', false);
+    assert.deepEqual(await tradeEvents(C), ['TRADE_ACCEPTED']);
+    assert.equal((await check(activity, 200, { cookie: B })).incomingPendingRequests, 1);
     const closed = await change(B, complete);
     assert.equal(closed.status, 'COMPLETED');
     assert.ok(closed.completedAt);
@@ -416,6 +478,27 @@ async function run() {
       ['Meet at the library'],
     );
     await verifySettlement('closed retries', true);
+    assert.deepEqual(await tradeEvents(C), ['TRADE_ACCEPTED', 'TRADE_COMPLETED']);
+    assert.deepEqual(await tradeEvents(B), ['TRADE_REQUESTED']);
+    const firstNotice = await check(inbox + '?limit=1', 200, { cookie: C });
+    assert.equal(firstNotice.unreadTradeEvents, 2);
+    assert.equal(firstNotice.unreadTotal, 3);
+    const cursorPath = inbox + '?cursor=' + encodeURIComponent(firstNotice.nextCursor);
+    await check(cursorPath, 400, { cookie: A });
+    assert.equal((await check(cursorPath, 200, { cookie: C })).items.length, 2);
+    const single = '/' + firstNotice.items[0].id + '/read';
+    const firstMark = await note(single, C, id(12));
+    assert.ok(firstMark.readAt);
+    assert.deepEqual(await note(single, C, id(12)), firstMark);
+    const terminalPage = await check(newRoom + '?unreadOnly=true', 200, { cookie: C });
+    assert.equal(terminalPage.items.length, 1);
+    await check(newRoom + '/read', 200, {
+      cookie: C,
+      method: 'PATCH',
+      expected: id(12),
+      body: { messageIds: [terminalPage.items[0].id] },
+    });
+    assert.equal((await check(activity, 200, { cookie: C })).unreadMessages, 0);
 
     if (process.env.BRU_CLI) {
       // Bruno signs in as A. Each decision needs a separate pending request.

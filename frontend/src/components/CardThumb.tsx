@@ -42,7 +42,7 @@ export function CardThumb({
       alt={alt}
       loading="lazy"
       onError={() => setFailed(true)}
-      className={`${className} rounded-md bg-[#121318] object-cover`}
+      className={`${className} rounded-md bg-[#121318] object-contain`}
     />
   );
 }

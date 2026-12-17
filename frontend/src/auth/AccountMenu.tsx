@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import type { SessionUser } from '../api/auth';
 import { Icon } from '../components/Icons';
-import { authPath, useAuth } from './AuthContext';
+import { AUTH_PAGES, authPath, useAuth } from './AuthContext';
 import { problemText } from './AuthUi';
 
 /** Header corner: "Sign in" when signed out, the account menu when signed in. */
@@ -13,7 +13,7 @@ export function AccountMenu() {
     return <span className="skeleton block h-[34px] w-28 rounded-full" aria-hidden="true" />;
   }
   if (!auth.user) {
-    if (location.pathname === '/login' || location.pathname === '/signup') return null;
+    if (AUTH_PAGES.includes(location.pathname)) return null;
     return (
       <Link
         to={authPath('/login', location.pathname + location.search)}
