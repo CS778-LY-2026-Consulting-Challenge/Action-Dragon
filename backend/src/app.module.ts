@@ -18,7 +18,7 @@ import { UsersModule } from '@/modules/users/users.module';
 import { VenuesModule } from '@/modules/venues/venues.module';
 import { WishlistModule } from '@/modules/wishlist/wishlist.module';
 import { AuthModule } from '@/modules/auth/auth.module';
-
+import { ProfileModule } from './modules/profile/profile.module';
 /**
  * Root module.
  *
@@ -50,6 +50,7 @@ import { AuthModule } from '@/modules/auth/auth.module';
     UsersModule,
     VenuesModule,
     WishlistModule,
+    ProfileModule,
   ],
 
   providers: [
