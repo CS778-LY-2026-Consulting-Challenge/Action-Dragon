@@ -6,6 +6,7 @@ import { useHealth } from '../hooks/useHealth';
 import { LoadingState, ErrorState } from '../components/States';
 import { useAuth } from '../auth/AuthContext';
 import { AccountMenu } from '../auth/AccountMenu';
+import { SiteFooter } from '../components/SiteFooter';
 const groups = [
   {
     name: 'Workspace',
@@ -147,6 +148,7 @@ function Shell() {
           )}
         </main>
       </div>
+      <SiteFooter />
     </div>
   );
 }
