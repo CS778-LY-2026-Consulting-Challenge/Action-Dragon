@@ -9,6 +9,11 @@ import { UsersService } from './users.service';
 export class UsersController {
   constructor(private readonly users: UsersService) {}
 
+  @Get('trade-stats')
+  tradeStats(@CurrentUser('userId') userId: string) {
+    return this.users.tradeStats(userId);
+  }
+
   @Patch()
   updateName(@CurrentUser('userId') userId: string, @Body() body: UpdateDisplayNameDto) {
     return this.users.updateDisplayName(userId, body.displayName);

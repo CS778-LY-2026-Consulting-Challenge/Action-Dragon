@@ -1,4 +1,4 @@
-import { IsIn, IsInt, Min, IsUUID, ValidateIf } from 'class-validator';
+import { Equals, IsIn, IsInt, Min, IsUUID, ValidateIf } from 'class-validator';
 
 const transitions = ['ACCEPTED', 'DECLINED', 'CANCELLED', 'COMPLETED'] as const;
 
@@ -15,4 +15,8 @@ export class UpdateTradeRequestDto {
   @IsInt()
   @Min(1)
   reviewRevision?: number;
+
+  @ValidateIf((_, value) => value !== undefined)
+  @Equals(true)
+  noShow?: true;
 }

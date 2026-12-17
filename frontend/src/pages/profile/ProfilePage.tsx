@@ -3,6 +3,7 @@ import { DISPLAY_NAME_MAX, getSession, type SessionUser } from '../../api/auth';
 import {
   getArea,
   getLocation,
+  getTradeStats,
   updateDisplayName,
   updateLocation,
   uploadAvatar,
@@ -56,6 +57,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
   const [name, setName] = useState(user.displayName);
   const [nameError, setNameError] = useState<string | null>(null);
   const [nameSaved, setNameSaved] = useState(false);
+  const [noShowCount, setNoShowCount] = useState<number | 'unavailable' | null>(null);
   const [settings, setSettings] = useState<LocationSettings | null>(null);
   const [sharing, setSharing] = useState(false);
   const [area, setArea] = useState<string | null>(null);
@@ -73,6 +75,19 @@ function ProfileForm({ user }: { user: SessionUser }) {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
+    async function loadStats() {
+      try {
+        const stats = await getTradeStats(signal);
+        if (signal.aborted) return;
+        if (stats.userId === user.id) setNoShowCount(stats.noShowCount);
+        else retry();
+      } catch (problem) {
+        if (signal.aborted) return;
+        if (problem instanceof ApiError && problem.status === 401) retry();
+        else setNoShowCount('unavailable');
+      }
+    }
+    void loadStats();
     async function load() {
       // Location has no owner field. Verify the cookie before displaying it with this account.
       const [session, current] = await Promise.all([getSession(signal), getLocation(signal)]);
@@ -98,17 +113,9 @@ function ProfileForm({ user }: { user: SessionUser }) {
       if (problem instanceof ApiError && problem.status === 401) retry();
       else setLoadError(true);
     });
-    async function checkSession() {
-      try {
-        const current = await getSession(signal);
-        if (!signal.aborted && current.id !== user.id) retry();
-      } catch (problem) {
-        if (!signal.aborted && problem instanceof ApiError && problem.status === 401) retry();
-      }
-    }
-    window.addEventListener('focus', checkSession);
+    window.addEventListener('focus', loadStats);
     return () => {
-      window.removeEventListener('focus', checkSession);
+      window.removeEventListener('focus', loadStats);
       controller.abort();
       pending.current?.abort();
     };
@@ -354,6 +361,9 @@ function ProfileForm({ user }: { user: SessionUser }) {
               </p>
               <p translate="no" className="mt-1 break-all text-sm text-muted">
                 {user.email}
+              </p>
+              <p className="mt-1 text-sm text-muted">
+                Reported no-shows: {noShowCount ?? 'Loading…'}
               </p>
               <div role="status" className="text-sm text-violet-bright">
                 {avatarSaved && !avatarOpen && <span className="mt-1 block">Photo updated.</span>}

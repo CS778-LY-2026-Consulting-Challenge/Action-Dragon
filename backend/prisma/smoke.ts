@@ -97,6 +97,8 @@ const tables = {
     'requested_language',
     'owner_reviewed_revision',
     'requester_reviewed_revision',
+    'owner_no_show',
+    'requester_no_show',
   ],
   trade_lines: [
     'trade_id',
@@ -239,6 +241,8 @@ async function verifyTradeRequests(db: PrismaClient, reader: PrismaClient) {
     assert.equal(trade.status, 'PENDING');
     assert.equal(trade.quantity, 1);
     assert.equal(trade.venueId, null);
+    assert.equal(trade.ownerNoShow, false);
+    assert.equal(trade.requesterNoShow, false);
     console.log('Concurrent requests produced one pending trade visible to both participants.');
 
     const tradeId = trade.id;

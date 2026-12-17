@@ -54,6 +54,7 @@ export interface TradeRequest {
 }
 
 export interface TradeDetails extends TradeRequest {
+  noShowReportedByYou: boolean;
   viewerCompletedAt: string | null;
   canSelectVenue: boolean;
   canCancel: boolean;
@@ -82,7 +83,8 @@ export function listTradeRequests(
 
 export type Decision = 'ACCEPTED' | 'DECLINED' | 'CANCELLED' | 'COMPLETED';
 
-export type TradeUpdate = { status: Decision } | { venueId: string } | { reviewRevision: number };
+export type TradeUpdate =
+  { status: Decision } | { venueId: string } | { reviewRevision: number } | { noShow: true };
 
 export function updateTrade(id: string, change: TradeUpdate) {
   return request<TradeDetails>('/trades/requests/' + encodeURIComponent(id), {

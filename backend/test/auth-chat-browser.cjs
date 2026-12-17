@@ -187,6 +187,14 @@ async function main() {
     const detail = '/api/trades/requests/' + trade.id,
       history = detail + '/messages',
       room = web + '/trades/' + trade.id + '/chat';
+    await a.page.goto(web + '/trades/' + trade.id);
+    a.page.once('dialog', (dialog) => dialog.accept());
+    await a.page.getByRole('button', { name: 'Mark as no-show' }).click();
+    await a.page.getByText('You reported a no-show.').waitFor();
+    await a.page.reload();
+    await a.page.getByText('You reported a no-show.').waitFor();
+    await b.page.goto(web + '/profile');
+    await b.page.getByText('Reported no-shows: 1', { exact: true }).waitFor();
     let listReads = 0,
       detailReads = 0;
     for (const { page } of [a, b]) {
