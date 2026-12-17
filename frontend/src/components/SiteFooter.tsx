@@ -1,6 +1,6 @@
 export function SiteFooter() {
   return (
-    <footer className="mt-8 border-t border-line px-6 py-6 text-xs leading-relaxed text-subtle">
+    <footer className="mx-auto mt-8 max-w-3xl border-t border-line px-6 py-6 text-center text-xs leading-relaxed text-subtle">
       <p>
         Action Dragon is unofficial Fan Content permitted under the{' '}
         <a
