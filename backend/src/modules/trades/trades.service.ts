@@ -51,6 +51,8 @@ const tradeSelect = {
   completedAt: true,
   requesterCompletedAt: true,
   ownerCompletedAt: true,
+  ownerNoShow: true,
+  requesterNoShow: true,
   requesterReviewedRevision: true,
   ownerReviewedRevision: true,
 } satisfies Prisma.TradeRequestSelect;
@@ -79,6 +81,8 @@ function tradeView(
     lines,
     requesterCompletedAt,
     ownerCompletedAt,
+    ownerNoShow,
+    requesterNoShow,
     requesterReviewedRevision,
     ownerReviewedRevision,
     ...trade
@@ -90,6 +94,7 @@ function tradeView(
   const beforeReceipt = trade.status === 'ACCEPTED' && !ownerCompletedAt && !requesterCompletedAt;
   return {
     ...trade,
+    noShowReportedByYou: userId === trade.owner.id ? requesterNoShow : ownerNoShow,
     printingReview:
       trade.status === 'PENDING'
         ? printingReview(lines, ownerReviewedRevision, requesterReviewedRevision)
@@ -284,11 +289,13 @@ export class TradesService {
   async update(
     userId: string,
     tradeId: string,
-    { status, venueId, reviewRevision }: UpdateTradeRequestDto,
+    { status, venueId, reviewRevision, noShow }: UpdateTradeRequestDto,
   ) {
     requireAccountId(userId);
-    if ([status, venueId, reviewRevision].filter((value) => value !== undefined).length !== 1)
-      throw new BadRequestException('Send one of status, venueId or reviewRevision');
+    if (
+      [status, venueId, reviewRevision, noShow].filter((value) => value !== undefined).length !== 1
+    )
+      throw new BadRequestException('Send one of status, venueId, reviewRevision or noShow');
     return this.db.$transaction(
       async (tx) => {
         const { id } = await this.databaseUser(tx, userId);
@@ -314,7 +321,11 @@ export class TradesService {
         if (!trade) throw new NotFoundException('Trade request not found');
         const now = new Date();
         let data: Prisma.TradeRequestUpdateInput | undefined;
-        if (reviewRevision !== undefined) {
+        if (noShow) {
+          if (trade.status !== 'ACCEPTED')
+            throw new ConflictException('Only accepted trades can be marked as a no-show');
+          data = id === trade.ownerId ? { requesterNoShow: true } : { ownerNoShow: true };
+        } else if (reviewRevision !== undefined) {
           if (trade.status !== 'PENDING')
             throw new ConflictException('Only pending requests can be reviewed');
           const lines = await tx.tradeLine.findMany({

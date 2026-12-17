@@ -229,6 +229,21 @@ function Details({ id }: { id: string }) {
         </section>
       )}
       {error && <p role="alert">{error}</p>}
+      {participant && trade.noShowReportedByYou && <p role="status">You reported a no-show.</p>}
+      {participant && trade.status === 'ACCEPTED' && !trade.noShowReportedByYou && (
+        <button
+          type="button"
+          className="button button-secondary"
+          disabled={busy}
+          onClick={() => {
+            const partner = user.id === trade.owner.id ? trade.requester : trade.owner;
+            if (window.confirm(`Mark ${partner.displayName} as a no-show for this trade?`))
+              void save({ noShow: true });
+          }}
+        >
+          Mark as no-show
+        </button>
+      )}
       {trade.status === 'ACCEPTED' && trade.viewerStatus !== 'COMPLETED' && participant && (
         <div className="flex flex-wrap gap-3" aria-busy={busy}>
           <button

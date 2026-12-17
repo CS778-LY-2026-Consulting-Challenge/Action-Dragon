@@ -25,6 +25,7 @@
 | Pony           | `POST /auth/logout`                  | 公开     | 已实现       | 无                                                                              | 200 {ok:true}，清 Cookie                                           |
 | hxin392        | `PATCH /users/me`                    | 本人     | 已实现       | {displayName}                                                                   | 200 Session，更新本人昵称                                          |
 | Hardian        | `GET /users/me/location`             | 本人     | 已实现       | 无                                                                              | 200 LocationSettings                                               |
+| Huanyu         | `GET /users/me/trade-stats`          | 本人     | 已实现       | 无                                                                              | 200 {userId, noShowCount}                                          |
 | Hardian        | `PATCH /users/me/location`           | 本人     | 已实现       | areaId?, locationOptIn?                                                         | 200 LocationSettings，启用共享须已选区域                           |
 | Pony           | `GET /cards/search`                  | 公开     | 已实现       | q?, oracleId?, setCode?, cursor?, limit?；前两项至少一项                        | 200 Page<CardPrinting>，卡名与版本分组查询共用                     |
 | Nora           | `GET /collections`                   | 本人     | Out of Scope | cursor?, limit?                                                                 | 200 Page<Collection>，活动收藏夹                                   |
@@ -53,7 +54,7 @@
 | Huanyu         | `POST /trades/requests/:id/reports`  | 交易双方 | 已实现       | {reason}                                                                        | 201，同一人在同笔交易重复提交相同原因只记录一次                    |
 | Huanyu         | `PUT /trades/requests/:id/block`     | 交易双方 | 已实现       | 无                                                                              | 200，屏蔽交易对方，返回当前屏蔽状态                                |
 | Huanyu         | `DELETE /trades/requests/:id/block`  | 交易双方 | 已实现       | 无                                                                              | 200，仅解除本人设置的屏蔽                                          |
-| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status} 或 {venueId}                                                           | 200 Trade，保存状态或公共见面地点                                  |
+| Huanyu         | `PATCH /trades/requests/:id`         | 交易双方 | 已实现¹      | {status}、{venueId}、{reviewRevision} 或 {noShow: true}                         | 200 Trade                                                          |
 | Haixiang       | `GET /dashboard/summary`             | 本人     | 已实现¹      | 无                                                                              | 200 Dashboard，按本人两种参与角色统计活跃交易                      |
 | Haixiang       | `GET /trades/requests/:id/messages`  | 交易双方 | 已实现¹      | before?, limit?                                                                 | 200 Page<Message>，页内正序                                        |
 | Haixiang       | `POST /trades/requests/:id/messages` | 交易双方 | 已实现¹      | 仅 {content}                                                                    | 201 Message；仅共享状态 ACCEPTED 可发送                            |
@@ -100,7 +101,9 @@ setName、typeLine、manaCost、oracleText、rarity、releasedAt 来自 Scryfall
 
 举报和屏蔽的对象由服务端根据交易双方确定。举报原因支持 `HARASSMENT`、`SUSPECTED_SCAM`、`MISREPRESENTED_CARD` 和 `INAPPROPRIATE_CONTENT`。交易详情的 `safety.blockedByYou` 表示当前用户设置了屏蔽，`safety.contactBlocked` 表示双方之间有屏蔽关系。有屏蔽关系时，双方不再互相匹配，发送新请求或聊天消息返回 409，历史交易和消息仍可查看。
 
-PATCH /trades/requests/:id 的请求体只允许 status 和 venueId 二选一，缺少两者或同时提交返回 400。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
+PATCH /trades/requests/:id 每次只接受 status、venueId、reviewRevision 或 noShow 其中一个字段。status 接受 ACCEPTED、DECLINED、CANCELLED 或 COMPLETED。PENDING 直接确认收货返回 409。
+
+交易双方均可在 ACCEPTED 状态发送 `{noShow: true}` 标记对方爽约，其他状态返回 409。详情中的 `noShowReportedByYou` 表示本人是否已标记对方。同一笔交易中重复标记只计一次。个人资料通过 `GET /users/me/trade-stats` 读取本人作为请求方或卡主被标记的总次数。
 
 GET /venues 分页返回启用的公共地点，支持 areaId 和 UUID 游标。聊天不是选点的前置条件。任一方可在已接受且无人确认收卡时单独提交 {venueId}。地点对双方可见，停用或不存在的地点返回 404。地点更新不影响交易状态与库存。
 

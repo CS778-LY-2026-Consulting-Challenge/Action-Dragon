@@ -330,6 +330,41 @@ describe('/api/trades/requests', () => {
     await patch(id, 'CANCELLED', requesterId).expect(409);
   });
 
+  it('counts a partner no-show once per accepted trade, including concurrent reports', async () => {
+    const id = await pending((await item()).id);
+    const report = (tradeId: string, actor?: string) => {
+      const call = request(app.getHttpServer()).patch('/api/trades/requests/' + tradeId);
+      if (actor) call.set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }));
+      return call.send({ noShow: true });
+    };
+    const count = async (actor: string) => {
+      const response = await request(app.getHttpServer())
+        .get('/api/users/me/trade-stats')
+        .set('Cookie', AUTH_COOKIE_NAME + '=' + jwt.sign({ sub: actor }))
+        .expect(200);
+      expect(response.body.data.userId).toBe(actor);
+      return response.body.data.noShowCount;
+    };
+    expect(await count(ownerId)).toBe(0);
+    await report(id, requesterId).expect(409);
+    await patch(id, 'ACCEPTED', ownerId).expect(200);
+    await report(id).expect(401);
+    await report(id, otherRequesterId).expect(404);
+    await Promise.all([report(id, requesterId).expect(200), report(id, requesterId).expect(200)]);
+    expect((await detail(id, requesterId)).body.data.noShowReportedByYou).toBe(true);
+    expect((await detail(id, ownerId)).body.data.noShowReportedByYou).toBe(false);
+    expect(await count(ownerId)).toBe(1);
+    expect(await count(requesterId)).toBe(0);
+    await report(id, ownerId).expect(200);
+    expect(await count(requesterId)).toBe(1);
+    await patch(id, 'CANCELLED', ownerId).expect(200);
+    await report(id, ownerId).expect(409);
+    const next = await pending((await item()).id);
+    await patch(next, 'ACCEPTED', ownerId).expect(200);
+    await report(next, requesterId).expect(200);
+    expect(await count(ownerId)).toBe(2);
+  });
+
   it('pages public active venues and filters by area', async () => {
     const get = (query: object) => request(app.getHttpServer()).get('/api/venues').query(query);
     const [first, second] = venues.slice(0, 2).sort();

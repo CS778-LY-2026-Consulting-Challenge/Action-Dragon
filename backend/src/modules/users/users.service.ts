@@ -16,6 +16,27 @@ const LOCATION_SELECT = { areaId: true, locationOptIn: true } as const;
 export class UsersService {
   constructor(private readonly db: PrismaService) {}
 
+  async tradeStats(userId: string) {
+    if (!isUUID(userId)) throw new UnauthorizedException('Sign in again');
+    const user = await this.db.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        _count: {
+          select: {
+            sentRequests: { where: { requesterNoShow: true } },
+            receivedRequests: { where: { ownerNoShow: true } },
+          },
+        },
+      },
+    });
+    if (!user) throw new UnauthorizedException('Sign in again');
+    return {
+      userId: user.id,
+      noShowCount: user._count.sentRequests + user._count.receivedRequests,
+    };
+  }
+
   async updateDisplayName(userId: string, displayName: string): Promise<SessionUser> {
     if (!isUUID(userId)) throw new UnauthorizedException('Sign in again');
     try {

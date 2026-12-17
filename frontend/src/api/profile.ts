@@ -24,6 +24,9 @@ export const updateDisplayName = (displayName: string, signal?: AbortSignal) =>
 
 const locationPath = '/users/me/location';
 
+export const getTradeStats = (signal: AbortSignal) =>
+  request<{ userId: string; noShowCount: number }>('/users/me/trade-stats', { signal });
+
 export const getLocation = (signal?: AbortSignal) =>
   request<LocationSettings>(locationPath, { signal });
 

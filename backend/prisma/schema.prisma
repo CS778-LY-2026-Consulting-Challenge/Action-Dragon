@@ -218,6 +218,8 @@ model TradeRequest {
   completedAt          DateTime?   @map("completed_at") @db.Timestamptz(3)
   requesterCompletedAt DateTime?   @map("requester_completed_at") @db.Timestamptz(3)
   ownerCompletedAt     DateTime?   @map("owner_completed_at") @db.Timestamptz(3)
+  ownerNoShow          Boolean     @default(false) @map("owner_no_show")
+  requesterNoShow      Boolean     @default(false) @map("requester_no_show")
   ownerReviewedRevision Int @default(0) @map("owner_reviewed_revision")
   requesterReviewedRevision Int @default(0) @map("requester_reviewed_revision")
   requester            User        @relation("Requester", fields: [requesterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
