@@ -1,3 +1,5 @@
+import { useVisibleMessages } from '../../activity/useVisibleMessages';
+import { UnreadMessages } from '../../activity/UnreadMessages';
 import { tradeCardNames } from '../../api/trades';
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
@@ -15,6 +17,7 @@ import {
 } from '../chats/ChatSession';
 import { partner } from '../chats/chatSource';
 import { useConversation } from './useConversation';
+import { PlayerActions } from './PlayerActions';
 import type { Message } from '../../types/personal';
 
 const dayFormat = new Intl.DateTimeFormat('en', { dateStyle: 'long' });
@@ -22,14 +25,19 @@ const timeFormat = new Intl.DateTimeFormat('en', { hour: 'numeric', minute: '2-d
 
 function Transcript({
   messages,
+  id,
+  preview,
   userId,
   name,
 }: {
   messages: Message[];
+  id: string;
+  preview: boolean;
   userId: string;
   name: string;
 }) {
   const box = useRef<HTMLDivElement>(null);
+  const read = useVisibleMessages(box, id, userId, messages, preview);
   const pin = useRef(true);
   const previous = useRef<{ first: HTMLElement; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -58,6 +66,14 @@ function Transcript({
       tabIndex={0}
       className="relative h-[clamp(230px,42dvh,460px)] overflow-y-auto overscroll-contain bg-black/10 px-4 py-4 [overflow-anchor:none] sm:px-7"
     >
+      {read.failed && (
+        <p role="alert">
+          Could not save read status.{' '}
+          <button type="button" className="underline" onClick={read.retryRead}>
+            Retry
+          </button>
+        </p>
+      )}
       {!messages.length && (
         <div className="grid h-full place-items-center text-center">
           <EmptyState>No messages in this conversation yet.</EmptyState>
@@ -66,6 +82,7 @@ function Transcript({
       {messages.map((message, i) => {
         const mine = message.senderId === userId,
           when = new Date(message.createdAt);
+        const unread = read.enabled && !mine && message.unread && !read.seen.has(message.id);
         const day = dayFormat.format(when);
         const newDay = !i || day !== dayFormat.format(new Date(messages[i - 1].createdAt));
         return (
@@ -79,6 +96,7 @@ function Transcript({
             )}
             <div className={'mb-3 flex flex-col ' + (mine ? 'items-end' : 'items-start')}>
               <p
+                data-unread={unread ? message.id : undefined}
                 className={
                   'max-w-[88%] whitespace-pre-wrap break-words rounded-2xl border px-3.5 py-2.5 text-sm leading-relaxed sm:max-w-[76%] ' +
                   (mine
@@ -89,6 +107,15 @@ function Transcript({
                 <span className="sr-only">{mine ? 'You' : name}: </span>
                 {message.content}
               </p>
+              {unread && (
+                <button
+                  className="sr-only focus:not-sr-only"
+                  type="button"
+                  onClick={() => void read.confirm([message.id])}
+                >
+                  Mark this message as read
+                </button>
+              )}
               <time
                 className="mt-1 text-[11px] text-muted"
                 title={dateTime.format(when)}
@@ -155,6 +182,15 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
           </div>
           <Status status={room.trade.status} />
         </div>
+        {!session.preview && (
+          <PlayerActions
+            id={id}
+            name={other.displayName}
+            blocked={!!room.trade.safety?.blockedByYou}
+            verify={session.verify}
+            onSafety={(safety) => room.actions.current?.applySafety(safety)}
+          />
+        )}
         {room.syncError && (
           <div
             role="status"
@@ -177,7 +213,14 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
             </button>
           </div>
         )}
-        <Transcript messages={room.messages} userId={session.userId} name={other.displayName} />
+        <UnreadMessages id={id} session={session} />
+        <Transcript
+          id={id}
+          preview={session.preview}
+          messages={room.messages}
+          userId={session.userId}
+          name={other.displayName}
+        />
         <form
           className="space-y-2 border-t border-line p-4 sm:px-6"
           onSubmit={(event) => {
@@ -187,9 +230,11 @@ function Conversation({ id, session, retry }: { id: string; session: Session; re
         >
           {(!writable || length > 2000) && (
             <p role="status" className="text-sm text-amber-200">
-              {!writable
-                ? 'Read-only · Only accepted trades allow messages.'
-                : 'Messages can contain up to 2,000 characters.'}
+              {room.trade.safety?.contactBlocked
+                ? 'Read-only · Messaging between these players is unavailable.'
+                : !writable
+                  ? 'Read-only · Only accepted trades allow messages.'
+                  : 'Messages can contain up to 2,000 characters.'}
             </p>
           )}
           <div className="flex items-end gap-2">
@@ -248,7 +293,7 @@ export function ChatPage() {
       <ChatSession>
         {(session) => (
           <Conversation
-            key={attempt}
+            key={id + ':' + session.userId + ':' + attempt}
             id={id}
             session={session}
             retry={() => setAttempt((x) => x + 1)}

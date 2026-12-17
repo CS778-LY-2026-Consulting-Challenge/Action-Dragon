@@ -1,4 +1,16 @@
-import { Body, Post, Controller, Get, Param, ParseUUIDPipe, Query } from '@nestjs/common';
+import { expectedViewer } from '../notifications/viewer';
+import { MarkReadDto } from './mark-read.dto';
+import {
+  Body,
+  Headers,
+  Patch,
+  Post,
+  Controller,
+  Get,
+  Param,
+  ParseUUIDPipe,
+  Query,
+} from '@nestjs/common';
 import { Auth } from '@/common/decorators/auth.decorator';
 import { CurrentUser } from '@/common/decorators/current-user.decorator';
 import { databaseUserId } from '@/common/database-user';
@@ -17,6 +29,16 @@ export class MessagesController {
     @Query() query: HistoryDto,
   ) {
     return this.messages.history(databaseUserId(subject), id, query);
+  }
+
+  @Patch('read')
+  read(
+    @CurrentUser('userId') subject: string,
+    @Headers('x-expected-user-id') expected: string,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: MarkReadDto,
+  ) {
+    return this.messages.read(expectedViewer(subject, expected), id, dto.messageIds);
   }
 
   @Post()

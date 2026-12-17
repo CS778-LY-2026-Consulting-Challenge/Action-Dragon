@@ -3,7 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { createTransport, type Transporter } from 'nodemailer';
 
 /**
- * Sends sign-up emails over SMTP (SMTP_URL, e.g. smtp://user:pass@host:587).
+ * Sends sign-up and password reset emails over SMTP (SMTP_URL, e.g. smtp://user:pass@host:587).
  * Without SMTP_URL, development and test print the email to the API log
  * instead, so sign-up works locally with no mail account.
  */
@@ -32,6 +32,23 @@ export class MailService {
       to,
       'You already have an Action Dragon account',
       'Someone asked to sign up with this email address, but it already has an Action Dragon account.\n\nSign in with your email and password instead. If that was not you, you can ignore this email.',
+    );
+  }
+
+  sendPasswordResetCode(to: string, code: string, minutes: number) {
+    return this.send(
+      to,
+      `Your Action Dragon password reset code: ${code}`,
+      `Your Action Dragon password reset code is ${code}.\n\nIt expires in ${minutes} minutes. If you did not ask for it, you can ignore this email and your password stays the same.`,
+    );
+  }
+
+  /** The address has no account, or an account that only signs in with Google. */
+  sendNoPassword(to: string) {
+    return this.send(
+      to,
+      'There is no Action Dragon password for this address',
+      'Someone asked to reset the Action Dragon password for this email address, but it does not have one.\n\nIf you signed up with Google, use the Google button on the sign-in page. If you are new, create an account first. If you did not ask for this, you can ignore this email.',
     );
   }
 

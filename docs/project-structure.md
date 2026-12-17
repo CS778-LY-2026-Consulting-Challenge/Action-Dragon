@@ -46,21 +46,22 @@ package.json / package-lock.json  根工具链；frontend 与 backend 各有独�
 
 ## 前端入口
 
-| 路径               | 页面目录与用途                                      |
-| ------------------ | --------------------------------------------------- |
-| `/`                | `frontend/src/pages/home/` · Home                   |
-| `/login`           | `frontend/src/pages/login/` · Sign in               |
-| `/signup`          | `frontend/src/pages/signup/` · Create account       |
-| `/profile`         | `frontend/src/pages/profile/` · Profile             |
-| `/search`          | `frontend/src/pages/search/` · Card Search          |
-| `/collection`      | `frontend/src/pages/collection/` · My Collection    |
-| `/wishlist`        | `frontend/src/pages/wishlist/` · Wishlist           |
-| `/import`          | `frontend/src/pages/import/` · Import               |
-| `/nearby`          | `frontend/src/pages/nearby/` · Nearby Matching      |
-| `/trades`          | `frontend/src/pages/trades/` · Trade Requests       |
-| `/trades/:id`      | `frontend/src/pages/trade-details/` · Trade Details |
-| `/chats`           | `frontend/src/pages/chats/` · Chats                 |
-| `/trades/:id/chat` | `frontend/src/pages/chat/` · Trade Chat             |
+| 路径               | 页面目录与用途                                         |
+| ------------------ | ------------------------------------------------------ |
+| `/`                | `frontend/src/pages/home/` · Home                      |
+| `/login`           | `frontend/src/pages/login/` · Sign in                  |
+| `/signup`          | `frontend/src/pages/signup/` · Create account          |
+| `/forgot-password` | `frontend/src/pages/forgot-password/` · Reset password |
+| `/profile`         | `frontend/src/pages/profile/` · Profile                |
+| `/search`          | `frontend/src/pages/search/` · Card Search             |
+| `/collection`      | `frontend/src/pages/collection/` · My Collection       |
+| `/wishlist`        | `frontend/src/pages/wishlist/` · Wishlist              |
+| `/import`          | `frontend/src/pages/import/` · Import                  |
+| `/nearby`          | `frontend/src/pages/nearby/` · Nearby Matching         |
+| `/trades`          | `frontend/src/pages/trades/` · Trade Requests          |
+| `/trades/:id`      | `frontend/src/pages/trade-details/` · Trade Details    |
+| `/chats`           | `frontend/src/pages/chats/` · Chats                    |
+| `/trades/:id/chat` | `frontend/src/pages/chat/` · Trade Chat                |
 
 `/profile`、`/collection`、`/import`、`/nearby` 和 `/trades/:id` 需要登录，未登录时跳到 `/login?next=…`，登录后回到原页面；其他页面自己显示未登录状态。页面里用 `useAuth()`（`frontend/src/auth/AuthContext.ts`）读取当前账户。
 

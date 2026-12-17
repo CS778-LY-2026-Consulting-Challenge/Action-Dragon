@@ -1,3 +1,4 @@
+import { NotificationsModule } from './modules/notifications/notifications.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -46,6 +47,7 @@ import { ProfileModule } from './modules/profile/profile.module';
     ItemsModule,
     MatchingModule,
     MessagesModule,
+    NotificationsModule,
     TradesModule,
     UsersModule,
     VenuesModule,

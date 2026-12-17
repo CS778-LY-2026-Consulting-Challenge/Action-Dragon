@@ -1,23 +1,33 @@
+import { useAuth } from '../../auth/AuthContext';
 import { useEffect, useRef, useState } from 'react';
-import { httpStatus, partner, type ChatTrade } from '../chats/chatSource';
+import { httpStatus, partner, type ChatTrade, type PlayerSafety } from '../chats/chatSource';
 import type { Session } from '../chats/ChatSession';
 import type { Message } from '../../types/personal';
 
 function merge(current: Message[], batch: Message[]) {
   const known = new Map(current.map((row) => [row.id, row]));
-  for (const row of batch) known.set(row.id, row);
-  if (known.size === current.length) return current;
+  let changed = false;
+  for (const row of batch) {
+    const previous = known.get(row.id);
+    if (!previous || (previous.unread && row.unread === false)) {
+      known.set(row.id, row);
+      changed = true;
+    }
+  }
+  if (!changed) return current;
   return [...known.values()].sort(
     (a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id),
   );
 }
 
 interface Actions {
+  applySafety: (safety: PlayerSafety) => void;
   older: () => void;
   send: (content: string) => Promise<boolean>;
   refresh: () => void;
 }
 export function useConversation(id: string, { source, verify, userId }: Session) {
+  const { retry: refreshAuth } = useAuth();
   const [trade, setTrade] = useState<ChatTrade | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
@@ -48,6 +58,7 @@ export function useConversation(id: string, { source, verify, userId }: Session)
       if (!active()) return true;
       const status = httpStatus(error);
       if (status !== 401 && status !== 404) return false;
+      if (status === 401) refreshAuth();
       setFatal(status);
       ctrl.abort();
       return true;
@@ -59,8 +70,8 @@ export function useConversation(id: string, { source, verify, userId }: Session)
       if (!active() || stamp !== version) return;
       metadataAt = Date.now();
       current = data;
-      readOnly = false;
-      setBlocked(false);
+      readOnly = !!data.safety?.contactBlocked;
+      setBlocked(readOnly);
       setTrade(data);
     }
     function append(batch: Message[]) {
@@ -73,7 +84,7 @@ export function useConversation(id: string, { source, verify, userId }: Session)
         );
     }
     async function sync() {
-      if (!active() || syncing) return;
+      if (!active() || syncing || document.hidden) return;
       syncing = true;
       try {
         const first = !initialized;
@@ -101,7 +112,10 @@ export function useConversation(id: string, { source, verify, userId }: Session)
         }
         initialized = true;
         append(batch);
-        head = latest.items.at(-1)?.id ?? head;
+        const newest = latest.items.at(-1);
+        if (!first && newest?.unread && newest.id !== head)
+          window.dispatchEvent(new Event('ad:activity'));
+        head = newest?.id ?? head;
         setSyncError(false);
         setLoaded(true);
       } catch (error) {
@@ -151,7 +165,7 @@ export function useConversation(id: string, { source, verify, userId }: Session)
           readOnly = true;
           setBlocked(true);
           metadataAt = 0;
-          setNotice('The trade status changed. Your draft has been kept.');
+          setNotice('This chat is read-only. Your draft has been kept.');
           try {
             await metadata();
           } catch (cause) {
@@ -165,15 +179,35 @@ export function useConversation(id: string, { source, verify, userId }: Session)
         if (active()) setSending(false);
       }
     }
-    actions.current = { older, send, refresh: sync };
+    actions.current = {
+      older,
+      send,
+      refresh: sync,
+      applySafety(safety) {
+        if (!current || !active()) return;
+        version++;
+        current = { ...current, safety };
+        readOnly = safety.contactBlocked;
+        setBlocked(readOnly);
+        setTrade(current);
+      },
+    };
     const timer = window.setInterval(sync, 3000);
-    signal.addEventListener('abort', () => window.clearInterval(timer), { once: true });
+    document.addEventListener('visibilitychange', sync);
+    signal.addEventListener(
+      'abort',
+      () => {
+        window.clearInterval(timer);
+        document.removeEventListener('visibilitychange', sync);
+      },
+      { once: true },
+    );
     void sync();
     return () => {
       ctrl.abort();
       actions.current = null;
     };
-  }, [id, source, verify, userId]);
+  }, [id, source, verify, userId, refreshAuth]);
   return {
     trade,
     messages,

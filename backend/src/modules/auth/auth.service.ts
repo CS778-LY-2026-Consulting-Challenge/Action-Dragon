@@ -2,6 +2,7 @@ import { createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -9,11 +10,11 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { Prisma } from '@prisma/client';
+import { EmailCodePurpose, Prisma } from '@prisma/client';
 import { isUUID } from 'class-validator';
 import { PrismaService } from '@/prisma/prisma.service';
 import { getJwtSecret } from './auth.config';
-import type { SignupCompleteDto } from './dto/auth.dto';
+import type { PasswordCompleteDto, SignupCompleteDto } from './dto/auth.dto';
 import { isGmail, normaliseEmail } from './emails';
 import { GoogleVerifier } from './google-verifier';
 import { MailService } from './mail.service';
@@ -64,14 +65,98 @@ export class AuthService {
    * out who is registered; an existing account gets a "sign in instead" email.
    */
   async startSignup(rawEmail: string) {
-    const email = normaliseEmail(rawEmail);
-    if (isGmail(email)) {
-      throw new BadRequestException('Gmail addresses sign in with Google');
-    }
+    const email = this.codeEmail(rawEmail);
+    const existing = await this.db.user.findUnique({ where: { email }, select: { id: true } });
+    const code = await this.createCode(email, EmailCodePurpose.SIGN_UP, !existing);
 
+    if (existing) await this.mail.sendAlreadyRegistered(email);
+    else await this.mail.sendSignupCode(email, code, CODE_MINUTES);
+
+    return this.codeSent('If this address can be used, we have sent a 6-digit code to it.');
+  }
+
+  /** Step 2: check the code, then create the account with a display name and password. */
+  async completeSignup(dto: SignupCompleteDto) {
+    const email = this.codeEmail(dto.email);
+    const codeId = await this.checkCode(email, EmailCodePurpose.SIGN_UP, dto.code);
+    const passwordHash = await hashPassword(dto.password);
+    try {
+      const user = await this.db.$transaction(async (tx) => {
+        await this.useCode(tx, codeId);
+        const now = new Date();
+        return tx.user.create({
+          data: {
+            email,
+            displayName: dto.displayName,
+            passwordHash,
+            emailVerifiedAt: now,
+            ageConfirmedAt: now,
+          },
+          select: sessionSelect,
+        });
+      });
+      return this.issue(user);
+    } catch (error) {
+      if (isUniqueViolation(error)) {
+        throw new ConflictException('An account with this email already exists. Sign in instead.');
+      }
+      throw error;
+    }
+  }
+
+  // ---- Password reset ----------------------------------------------------
+
+  /**
+   * Step 1: email a 6-digit code. Like sign-up, the reply never says whether the
+   * address has an account. An address without a password still gets an email, so
+   * the reply takes as long in every case and its owner learns what to do instead.
+   */
+  async startPasswordReset(rawEmail: string) {
+    const email = this.codeEmail(rawEmail);
+    const user = await this.db.user.findUnique({
+      where: { email },
+      select: { passwordHash: true },
+    });
+    const hasPassword = Boolean(user?.passwordHash);
+    const code = await this.createCode(email, EmailCodePurpose.PASSWORD_RESET, hasPassword);
+
+    if (hasPassword) await this.mail.sendPasswordResetCode(email, code, CODE_MINUTES);
+    else await this.mail.sendNoPassword(email);
+
+    return this.codeSent('If this address has a password, we have sent a 6-digit code to it.');
+  }
+
+  /** Step 2: check the code, save the new password and sign in. */
+  async completePasswordReset(dto: PasswordCompleteDto) {
+    const email = this.codeEmail(dto.email);
+    const codeId = await this.checkCode(email, EmailCodePurpose.PASSWORD_RESET, dto.code);
+    const passwordHash = await hashPassword(dto.password);
+    const user = await this.db.$transaction(async (tx) => {
+      await this.useCode(tx, codeId);
+      return tx.user.update({ where: { email }, data: { passwordHash }, select: sessionSelect });
+    });
+    // The owner is back in, so earlier wrong passwords no longer block sign-in.
+    this.loginFailures.delete(email);
+    return this.issue(user);
+  }
+
+  // ---- Emailed codes (sign-up and password reset) ------------------------
+
+  private codeEmail(rawEmail: string) {
+    const email = normaliseEmail(rawEmail);
+    if (isGmail(email)) throw new BadRequestException('Gmail addresses sign in with Google');
+    return email;
+  }
+
+  /**
+   * Applies the resend limits and stores a new code for this purpose. With
+   * usable false the row only counts towards the limits: it is already used up,
+   * so it can never complete anything.
+   */
+  private async createCode(email: string, purpose: EmailCodePurpose, usable: boolean) {
     const now = Date.now();
     const recent = await this.db.emailVerification.findMany({
-      where: { email, createdAt: { gt: new Date(now - 60 * 60_000) } },
+      where: { email, purpose, createdAt: { gt: new Date(now - 60 * 60_000) } },
       orderBy: { createdAt: 'desc' },
       select: { createdAt: true },
     });
@@ -82,86 +167,69 @@ export class AuthService {
       throw tooMany('Too many codes for this address. Try again in an hour.');
     }
 
-    const existing = await this.db.user.findUnique({ where: { email }, select: { id: true } });
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     await this.db.$transaction([
       // Only the newest code works.
       this.db.emailVerification.updateMany({
-        where: { email, consumedAt: null },
+        where: { email, purpose, consumedAt: null },
         data: { consumedAt: new Date(now) },
       }),
       this.db.emailVerification.create({
         data: {
           email,
+          purpose,
           codeHash: this.hashCode(email, code),
           expiresAt: new Date(now + CODE_MINUTES * 60_000),
-          // A row is still written for existing accounts so the resend limits apply,
-          // but it is already used up and can never complete a sign-up.
-          consumedAt: existing ? new Date(now) : null,
+          consumedAt: usable ? null : new Date(now),
         },
       }),
     ]);
+    return code;
+  }
 
-    if (existing) await this.mail.sendAlreadyRegistered(email);
-    else await this.mail.sendSignupCode(email, code, CODE_MINUTES);
-
+  private codeSent(message: string) {
     return {
-      message: 'If this address can be used, we have sent a 6-digit code to it.',
+      message,
       expiresInSeconds: CODE_MINUTES * 60,
       resendAfterSeconds: RESEND_SECONDS,
     };
   }
 
-  /** Step 2: check the code, then create the account with a display name and password. */
-  async completeSignup(dto: SignupCompleteDto) {
-    const email = normaliseEmail(dto.email);
-    if (isGmail(email)) {
-      throw new BadRequestException('Gmail addresses sign in with Google');
-    }
-
+  /** Returns the id of the matching code, or throws 400 and counts the wrong try. */
+  private async checkCode(email: string, purpose: EmailCodePurpose, code: string) {
     const pending = await this.db.emailVerification.findFirst({
-      where: { email, consumedAt: null, expiresAt: { gt: new Date() } },
+      where: { email, purpose, consumedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: 'desc' },
+      select: { id: true, codeHash: true },
     });
     if (!pending) {
       throw new BadRequestException('This code has expired or was replaced. Ask for a new one.');
     }
-    if (!this.codeMatches(email, dto.code, pending.codeHash)) {
-      const attempts = pending.attempts + 1;
-      await this.db.emailVerification.update({
-        where: { id: pending.id },
-        data: { attempts, consumedAt: attempts >= MAX_CODE_ATTEMPTS ? new Date() : null },
-      });
-      const left = MAX_CODE_ATTEMPTS - attempts;
-      throw new BadRequestException(
-        left > 0
-          ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`
-          : 'Too many wrong codes. Ask for a new one.',
-      );
-    }
+    // Count the try before comparing, in one statement. Reading the count first
+    // would let many requests sent at once all guess on the same try.
+    const [counted] = await this.db.emailVerification.updateManyAndReturn({
+      where: { id: pending.id, consumedAt: null, attempts: { lt: MAX_CODE_ATTEMPTS } },
+      data: { attempts: { increment: 1 } },
+      select: { attempts: true },
+    });
+    if (counted && this.codeMatches(email, code, pending.codeHash)) return pending.id;
 
-    const passwordHash = await hashPassword(dto.password);
-    try {
-      const user = await this.db.$transaction(async (tx) => {
-        // Marking the code used inside the same transaction stops it being used twice.
-        const used = await tx.emailVerification.updateMany({
-          where: { id: pending.id, consumedAt: null },
-          data: { consumedAt: new Date() },
-        });
-        if (used.count === 0) {
-          throw new BadRequestException('This code has already been used. Ask for a new one.');
-        }
-        return tx.user.create({
-          data: { email, displayName: dto.displayName, passwordHash, emailVerifiedAt: new Date() },
-          select: sessionSelect,
-        });
-      });
-      return this.issue(user);
-    } catch (error) {
-      if (isUniqueViolation(error)) {
-        throw new ConflictException('An account with this email already exists. Sign in instead.');
-      }
-      throw error;
+    const left = counted ? MAX_CODE_ATTEMPTS - counted.attempts : 0;
+    throw new BadRequestException(
+      left > 0
+        ? `That code is not right. ${left} ${left === 1 ? 'try' : 'tries'} left.`
+        : 'Too many wrong codes. Ask for a new one.',
+    );
+  }
+
+  /** Marks the code used. Inside the caller's transaction, so it cannot be used twice. */
+  private async useCode(tx: Prisma.TransactionClient, id: string) {
+    const used = await tx.emailVerification.updateMany({
+      where: { id, consumedAt: null },
+      data: { consumedAt: new Date() },
+    });
+    if (used.count === 0) {
+      throw new BadRequestException('This code has already been used. Ask for a new one.');
     }
   }
 
@@ -199,9 +267,13 @@ export class AuthService {
 
   /**
    * Signs in with the Google ID token. Finds the account by Google id, then by
-   * email (and links Google to it), otherwise creates a new account.
+   * email (and links Google to it), otherwise creates a new account. Only a new
+   * account needs ageConfirmed; without it the reply is 403 and nothing is saved.
    */
-  async googleLogin(credential: string): Promise<{ token: string; user: SessionUser }> {
+  async googleLogin(
+    credential: string,
+    ageConfirmed = false,
+  ): Promise<{ token: string; user: SessionUser }> {
     const profile = await this.google.verify(credential);
     const email = normaliseEmail(profile.email);
 
@@ -231,6 +303,10 @@ export class AuthService {
       return this.issue(linked);
     }
 
+    if (!ageConfirmed) {
+      throw new ForbiddenException('Confirm that you are 18 or older to create an account');
+    }
+    const now = new Date();
     try {
       const created = await this.db.user.create({
         data: {
@@ -238,14 +314,15 @@ export class AuthService {
           googleSub: profile.sub,
           displayName: (profile.name?.trim() || email.split('@')[0]).slice(0, 80),
           avatarUrl: profile.picture ?? null,
-          emailVerifiedAt: new Date(),
+          emailVerifiedAt: now,
+          ageConfirmedAt: now,
         },
         select: sessionSelect,
       });
       return this.issue(created);
     } catch (error) {
       // Two sign-ins at the same moment: the other one created the account.
-      if (isUniqueViolation(error)) return this.googleLogin(credential);
+      if (isUniqueViolation(error)) return this.googleLogin(credential, ageConfirmed);
       throw error;
     }
   }

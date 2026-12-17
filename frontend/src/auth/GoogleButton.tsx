@@ -1,12 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { signInWithGoogle, type SessionUser } from '../api/auth';
-import { FormError, problemText } from './AuthUi';
+import { ApiError } from '../api/client';
+import { AgeCheckbox, FormError, problemText } from './AuthUi';
 
 /**
  * "Sign in with Google" (Google Identity Services). Google renders the button
  * itself; clicking it opens Google's popup, which hands back an ID token
  * (credential). We post that to POST /api/auth/google, which checks it and
  * sets the session cookie. No client secret or redirect URI is involved.
+ *
+ * A Google account we have not seen before gets a 403 first: we ask whether the
+ * user is 18 or older, then send the same credential again to create the account.
  *
  * Needs VITE_GOOGLE_CLIENT_ID in frontend/.env.local (the same Web client ID
  * as GOOGLE_CLIENT_ID in backend/.env), and the page's origin
@@ -81,26 +85,36 @@ export function GoogleButton({
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  /** Set while a new Google account waits for the 18+ confirmation. */
+  const [newAccount, setNewAccount] = useState<string | null>(null);
+  const [ageConfirmed, setAgeConfirmed] = useState(false);
   const latest = useRef(onSignedIn);
   useEffect(() => {
     latest.current = onSignedIn;
   });
 
+  const signIn = useCallback(async (credential: string, confirmed?: boolean) => {
+    setBusy(true);
+    setProblem(null);
+    try {
+      latest.current(await signInWithGoogle(credential, confirmed));
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 403) {
+        setAgeConfirmed(false);
+        setNewAccount(credential);
+      } else {
+        setNewAccount(null);
+        setProblem(problemText(error));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!clientId) return;
     let active = true;
-
-    onCredential = async (credential) => {
-      setBusy(true);
-      setProblem(null);
-      try {
-        latest.current(await signInWithGoogle(credential));
-      } catch (error) {
-        if (active) setProblem(problemText(error));
-      } finally {
-        if (active) setBusy(false);
-      }
-    };
+    onCredential = (credential) => void signIn(credential);
 
     loadScript().then(
       () => {
@@ -140,7 +154,7 @@ export function GoogleButton({
       active = false;
       onCredential = null;
     };
-  }, [text, attempt]);
+  }, [text, attempt, signIn]);
 
   if (!clientId) {
     return (
@@ -181,6 +195,33 @@ export function GoogleButton({
             <div className="skeleton absolute inset-0 rounded-full" aria-hidden="true" />
           )}
         </div>
+      )}
+      {newAccount && (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!busy) void signIn(newAccount, ageConfirmed);
+          }}
+          className="grid gap-4 rounded-xl border border-[rgba(174,159,255,.25)] bg-[rgba(139,120,255,.1)] p-4"
+        >
+          <p role="status" className="text-sm text-[#d6d0ff]">
+            You’re new here. Confirm your age and we’ll create your account.
+          </p>
+          <AgeCheckbox checked={ageConfirmed} onChange={setAgeConfirmed} />
+          <div className="flex gap-3">
+            <button type="submit" disabled={busy} className="button button-primary flex-1">
+              Create account
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setNewAccount(null)}
+              className="button button-secondary"
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
       {busy && (
         <p role="status" className="text-center text-sm text-muted">

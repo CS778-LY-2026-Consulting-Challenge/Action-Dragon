@@ -31,10 +31,17 @@ enum TradeStatus {
   CANCELLED
 }
 
-/// One-time sign-up codes for non-Gmail addresses. Only a hash of the code is stored.
+/// What an emailed code is for. A code only works for its own purpose.
+enum EmailCodePurpose {
+  SIGN_UP
+  PASSWORD_RESET
+}
+
+/// One-time sign-up and password reset codes for non-Gmail addresses. Only a hash of the code is stored.
 model EmailVerification {
   id         String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   email      String    @db.VarChar(254)
+  purpose    EmailCodePurpose @default(SIGN_UP)
   codeHash   String    @map("code_hash") @db.VarChar(128)
   attempts   Int       @default(0)
   expiresAt  DateTime  @map("expires_at") @db.Timestamptz(3)
@@ -68,6 +75,8 @@ model User {
   googleSub        String?        @unique @map("google_sub") @db.VarChar(255)
   /// When the email address was confirmed (by a sign-up code or by Google).
   emailVerifiedAt  DateTime?      @map("email_verified_at") @db.Timestamptz(3)
+  /// When the user confirmed they are 18 or older; null for accounts made before the check.
+  ageConfirmedAt   DateTime?      @map("age_confirmed_at") @db.Timestamptz(3)
   avatarUrl        String?        @map("avatar_url") @db.Text
   areaId           String?        @map("area_id") @db.Uuid
   locationOptIn    Boolean        @default(false) @map("location_opt_in")
@@ -78,7 +87,13 @@ model User {
   wishlistItems    WishlistItem[]
   sentRequests     TradeRequest[] @relation("Requester")
   receivedRequests TradeRequest[] @relation("Owner")
+  blocksMade       PlayerBlock[] @relation("Blocker")
+  blocksReceived   PlayerBlock[] @relation("Blocked")
+  reportsMade      TradeReport[] @relation("Reporter")
+  reportsReceived  TradeReport[] @relation("Reported")
   messages         Message[]
+  inbox            Notification[] @relation("Recipient")
+  actions          Notification[] @relation("Actor")
 
   @@index([areaId, locationOptIn])
   @@map("users")
@@ -221,7 +236,9 @@ model TradeRequest {
   item                 Item        @relation(fields: [itemId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   venue                Venue?      @relation(fields: [venueId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   lines                TradeLine[]
+  reports              TradeReport[]
   messages             Message[]
+  notifications        Notification[]
 
   @@index([requesterId, status])
   @@index([ownerId, status])
@@ -258,6 +275,8 @@ model TradeLine {
 }
 
 model Message {
+  readAt         DateTime?    @map("read_at") @db.Timestamptz(3)
+  notifications  Notification[]
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tradeRequestId String       @map("trade_request_id") @db.Uuid
   senderId       String       @map("sender_id") @db.Uuid
@@ -269,4 +288,68 @@ model Message {
   @@index([tradeRequestId, createdAt, id])
   @@index([senderId])
   @@map("messages")
+}
+
+enum NotificationType {
+  MESSAGE_RECEIVED
+  TRADE_REQUESTED
+  TRADE_ACCEPTED
+  TRADE_DECLINED
+  TRADE_CANCELLED
+  TRADE_COMPLETED
+}
+
+model Notification {
+  id             String           @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  recipientId    String           @map("recipient_id") @db.Uuid
+  actorId        String           @map("actor_id") @db.Uuid
+  tradeRequestId String           @map("trade_request_id") @db.Uuid
+  messageId      String?          @map("message_id") @db.Uuid
+  type           NotificationType
+  eventKey       String           @map("event_key")
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  readAt         DateTime?        @map("read_at") @db.Timestamptz(3)
+  recipient      User             @relation("Recipient", fields: [recipientId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  actor          User             @relation("Actor", fields: [actorId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  tradeRequest   TradeRequest     @relation(fields: [tradeRequestId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  message        Message?         @relation(fields: [messageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@unique([recipientId, eventKey])
+  @@index([recipientId, createdAt, id])
+  @@index([recipientId, readAt, type])
+  @@index([messageId])
+  @@index([tradeRequestId])
+  @@map("notifications")
+}
+
+model PlayerBlock {
+  blockerId String @map("blocker_id") @db.Uuid
+  blockedId String @map("blocked_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  blocker User @relation("Blocker", fields: [blockerId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  blocked User @relation("Blocked", fields: [blockedId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([blockerId, blockedId])
+  @@map("player_blocks")
+}
+
+enum ReportReason {
+  HARASSMENT
+  SUSPECTED_SCAM
+  MISREPRESENTED_CARD
+  INAPPROPRIATE_CONTENT
+}
+
+model TradeReport {
+  tradeId String @map("trade_id") @db.Uuid
+  reporterId String @map("reporter_id") @db.Uuid
+  reportedId String @map("reported_id") @db.Uuid
+  reason ReportReason
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  trade TradeRequest @relation(fields: [tradeId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  reporter User @relation("Reporter", fields: [reporterId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reported User @relation("Reported", fields: [reportedId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tradeId, reporterId, reason])
+  @@map("trade_reports")
 }
