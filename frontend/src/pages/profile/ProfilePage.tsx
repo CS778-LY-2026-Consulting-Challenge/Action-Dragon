@@ -61,7 +61,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
   const [area, setArea] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [loadError, setLoadError] = useState(false);
-  const [busy, setBusy] = useState<'name' | 'save' | 'logout' | 'avatar' | null>(null);
+  const [busy, setBusy] = useState<'name' | 'save' | 'logout' | 'avatar' | 'area' | null>(null);
   const [avatarOpen, setAvatarOpen] = useState(false);
   const [avatarError, setAvatarError] = useState<string | null>(null);
   const [avatarSaved, setAvatarSaved] = useState(false);
@@ -246,7 +246,7 @@ function ProfileForm({ user }: { user: SessionUser }) {
       if (!signal.aborted) setBusy(null);
     }
   }
-  
+
   async function saveArea(areaId: string) {
     if (busy || pending.current) return;
     const controller = new AbortController();
@@ -279,6 +279,11 @@ function ProfileForm({ user }: { user: SessionUser }) {
       if (signal.aborted) return;
       if (problem instanceof ApiError && problem.status === 401) retry();
       else setError(problemText(problem));
+    } finally {
+      pending.current = null;
+      if (!signal.aborted) setBusy(null);
+    }
+  }
 
   async function changeAvatar(image: Blob) {
     if (await updateAvatar((signal) => uploadAvatar(image, signal))) setAvatarOpen(false);
