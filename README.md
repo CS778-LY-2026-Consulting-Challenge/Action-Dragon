@@ -5,6 +5,7 @@
 When making a new branch, please try to write your branch as the feature/function you are making.
 Also, pull from main regularly so we don't have a mountain of conflicts.
 
+PSA: With user personalization update, because I put avatar in, multer and sharp package is needed. I installed it and it should be included in the package, but if the code returns error on your side, run `npm i multer sharp` and `npm i -D @types/multer` in the backend folder
 A five-person team project for MTG collection management and nearby trading. The frontend provides 12 route entry points; the backend keeps the team's JWT / HttpOnly-Cookie demo authentication, unified responses, DTO validation and a database health check. PostgreSQL stores nine business tables plus trade messages.
 
 ## Windows PowerShell

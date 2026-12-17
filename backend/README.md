@@ -2,6 +2,7 @@
 
 NestJS API for Action Dragon. Everything is served under `/api`.
 
+PSA: With user personalization update, because I put avatar in, multer and sharp package is needed. I installed it and it should be included in the package, but if the code returns error on your side, run `npm i multer sharp` and `npm i -D @types/multer` in the backend folder
 ## Run it
 
 ```sh
